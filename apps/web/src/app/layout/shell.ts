@@ -14,7 +14,7 @@ import { ImportantDatesService } from '../core/important-dates.service';
     <div class="shell">
       <header class="topbar">
         <a class="brand" routerLink="/">
-          <span class="logo">♥</span>
+          <img class="logo-img" src="logo.png" alt="Velyeli" />
           <span>Velyeli</span>
         </a>
         <div class="who">

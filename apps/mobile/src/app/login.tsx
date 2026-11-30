@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
@@ -57,18 +58,11 @@ export default function LoginScreen() {
     >
       <View style={{ flex: 1, padding: 28, justifyContent: 'center', gap: 24 }}>
         <View style={{ gap: 10 }}>
-          <View
-            style={{
-              width: 72,
-              height: 72,
-              borderRadius: 36,
-              backgroundColor: theme.primary_color,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Text style={{ fontSize: 34, color: '#FFFFFF' }}>♥</Text>
-          </View>
+          <Image
+            source={require('../../assets/images/logo.png')}
+            style={{ width: 108, height: 108 }}
+            contentFit="contain"
+          />
           <Text
             style={{
               fontSize: 40,

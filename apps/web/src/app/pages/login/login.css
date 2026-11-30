@@ -43,16 +43,13 @@
   text-align: center;
 }
 
-.brand .heart {
-  display: inline-grid;
-  place-items: center;
-  width: 64px;
-  height: 64px;
-  border-radius: 20px;
-  background: linear-gradient(145deg, #ff5c8a, #ff8fa3);
-  color: #fff;
-  font-size: 2rem;
-  box-shadow: 0 12px 24px rgba(255, 92, 138, 0.35);
+.brand .brand-logo {
+  display: block;
+  width: 112px;
+  height: 112px;
+  margin: 0 auto;
+  object-fit: contain;
+  filter: drop-shadow(0 10px 18px rgba(91, 33, 66, 0.2));
 }
 
 .brand h1 {

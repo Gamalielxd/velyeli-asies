@@ -11,7 +11,7 @@ import { AuthService } from '../../core/auth.service';
 
       <section class="card">
         <div class="brand">
-          <span class="heart">♥</span>
+          <img class="brand-logo" src="logo.png" alt="Velyeli" />
           <h1>Velyeli</h1>
           <p>Nuestro diario y cronómetro de pareja</p>
         </div>

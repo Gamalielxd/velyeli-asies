@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { ActivityIndicator, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useApp } from '../lib/app-context';
@@ -19,6 +20,11 @@ export function FullScreenLoader({ message }: { message?: string }) {
           padding: 24,
         }}
       >
+        <Image
+          source={require('../../assets/images/logo.png')}
+          style={{ width: 96, height: 96 }}
+          contentFit="contain"
+        />
         <Text style={{ fontSize: 32, fontWeight: 'bold', color: theme.primary_color }}>
           Velyeli
         </Text>
