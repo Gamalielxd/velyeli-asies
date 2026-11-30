@@ -1,0 +1,68 @@
+.dates {
+  display: grid;
+  gap: 8px;
+}
+
+.date-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--color-surface);
+  color: var(--color-on-surface);
+  border-radius: 16px;
+  padding: 14px 16px;
+  box-shadow: var(--shadow);
+}
+
+.marker {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.info {
+  flex: 1;
+  min-width: 0;
+}
+
+.info strong {
+  display: block;
+  font-size: 0.92rem;
+}
+
+.info p {
+  margin: 1px 0 0;
+  font-size: 0.76rem;
+  opacity: 0.6;
+  text-transform: capitalize;
+}
+
+.countdown {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+  padding: 5px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.countdown.today {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.btn.small {
+  padding: 8px 12px;
+  font-size: 0.78rem;
+}
+
+.icon-btn {
+  border: 0;
+  background: transparent;
+  color: #dc2626;
+  font-size: 1.2rem;
+  cursor: pointer;
+  padding: 4px 8px;
+}

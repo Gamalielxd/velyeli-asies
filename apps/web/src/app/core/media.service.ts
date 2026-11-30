@@ -1,0 +1,88 @@
+import { Injectable, inject } from '@angular/core';
+import { SupabaseService } from './supabase.service';
+import { AuthService } from './auth.service';
+import { SettingsService } from './settings.service';
+import { environment } from '../../environments/environment';
+import { MediaItem } from './models';
+
+@Injectable({ providedIn: 'root' })
+export class MediaService {
+  private readonly supabase = inject(SupabaseService).client;
+  private readonly auth = inject(AuthService);
+  private readonly settings = inject(SettingsService);
+
+  async loadForSession(sessionId: string): Promise<MediaItem[]> {
+    const { data, error } = await this.supabase
+      .from('media_items')
+      .select('*')
+      .eq('session_id', sessionId)
+      .is('deleted_at', null)
+      .order('created_at', { ascending: true });
+
+    if (error) throw error;
+    return (data ?? []) as MediaItem[];
+  }
+
+  async upload(sessionId: string, file: File): Promise<MediaItem> {
+    const { data, error } = await this.supabase.functions.invoke(
+      'drive-upload-url',
+      {
+        body: {
+          fileName: `${Date.now()}-${file.name}`,
+          mimeType: file.type || 'application/octet-stream',
+          fileSize: file.size,
+        },
+      },
+    );
+
+    if (error) throw error;
+    const uploadUrl = (data as { uploadUrl?: string } | null)?.uploadUrl;
+    if (!uploadUrl) throw new Error('No se pudo obtener la URL de subida');
+
+    const uploadRes = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      body: file,
+    });
+
+    if (!uploadRes.ok) {
+      throw new Error('Falló la subida del archivo a Google Drive');
+    }
+
+    const uploaded = (await uploadRes.json()) as { id?: string };
+    if (!uploaded.id) throw new Error('Google Drive no devolvió el file id');
+
+    const { data: item, error: insertError } = await this.supabase
+      .from('media_items')
+      .insert({
+        session_id: sessionId,
+        drive_file_id: uploaded.id,
+        media_type: file.type.startsWith('video/') ? 'VIDEO' : 'IMAGE',
+        mime_type: file.type || 'application/octet-stream',
+        file_size_bytes: file.size,
+        uploaded_by: this.settings.currentUser()?.id ?? null,
+        captured_at: new Date().toISOString(),
+      })
+      .select()
+      .single<MediaItem>();
+
+    if (insertError) throw insertError;
+    return item;
+  }
+
+  async urlFor(driveFileId: string): Promise<string> {
+    const token = await this.auth.accessToken();
+    return `${environment.supabaseUrl}/functions/v1/drive-media?fileId=${encodeURIComponent(
+      driveFileId,
+    )}&token=${encodeURIComponent(token ?? '')}`;
+  }
+
+  async softDelete(id: string): Promise<void> {
+    const { error } = await this.supabase
+      .from('media_items')
+      .update({ deleted_at: new Date().toISOString() })
+      .eq('id', id);
+
+    if (error) throw error;
+  }
+}

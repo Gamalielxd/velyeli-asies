@@ -1,0 +1,339 @@
+import { Component, OnDestroy, computed, effect, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { TimerCard } from '../../components/timer-card/timer-card';
+import { SessionsService } from '../../core/sessions.service';
+import { SettingsService } from '../../core/settings.service';
+import { ImportantDatesService } from '../../core/important-dates.service';
+import { SummariesService } from '../../core/summaries.service';
+import { ImportantDate, MonthlySummary, Session } from '../../core/models';
+import {
+  daysSince,
+  formatHours,
+  nextAnniversary,
+  parseDateKey,
+} from '../../core/date.utils';
+
+interface UpcomingEvent {
+  title: string;
+  label: string;
+  days: number;
+  isToday: boolean;
+  color: string;
+}
+
+@Component({
+  selector: 'app-dashboard',
+  imports: [RouterLink, TimerCard],
+  template: `
+    <section class="hero">
+      <p class="eyebrow">Nuestro espacio</p>
+      <h1>Hola{{ names() }}</h1>
+      <p class="sub">Cada momento juntos cuenta.</p>
+    </section>
+
+    <app-timer-card
+      [active]="active()"
+      [elapsed]="elapsed()"
+      [busy]="busy()"
+      [error]="error()"
+      (toggle)="toggle()"
+    />
+
+    @if (justStopped(); as stopped) {
+      <div class="banner">
+        <span>Sesión guardada.</span>
+        <a [routerLink]="['/sessions', stopped, 'edit']">Agregar detalles y fotos</a>
+      </div>
+    }
+
+    @if (pending().length) {
+      <div class="banner soft">
+        <span>{{ pending().length }} sesión(es) por completar.</span>
+        <a [routerLink]="['/sessions', pending()[0].id, 'edit']">Completar ahora</a>
+      </div>
+    }
+
+    <section class="stats">
+      <article class="stat">
+        <span class="stat-label">Desde que nos conocimos</span>
+        <strong>{{ stats().metDays }}</strong>
+        <span class="stat-unit">días</span>
+      </article>
+      <article class="stat">
+        <span class="stat-label">Siendo novios</span>
+        <strong>{{ stats().relationshipDays }}</strong>
+        <span class="stat-unit">días</span>
+      </article>
+      <article class="stat">
+        <span class="stat-label">Horas este mes</span>
+        <strong>{{ formatHours(stats().monthHours) }}</strong>
+        <span class="stat-unit">{{ stats().monthSessions }} salidas</span>
+      </article>
+      <article class="stat">
+        <span class="stat-label">Días juntos este mes</span>
+        <strong>{{ stats().monthDays }}</strong>
+        <span class="stat-unit">días</span>
+      </article>
+    </section>
+
+    <section class="split">
+      <article class="panel">
+        <header>
+          <h2>Próximo momento</h2>
+          <a routerLink="/dates">Ver fechas</a>
+        </header>
+        @if (upcoming(); as event) {
+          <div class="event">
+            <span class="event-dot" [style.background]="event.color"></span>
+            <div>
+              <strong>{{ event.title }}</strong>
+              <p>{{ event.isToday ? '¡Es hoy!' : event.label }}</p>
+            </div>
+            <span class="countdown" [class.today]="event.isToday">
+              {{ event.isToday ? 'Hoy' : event.days + 'd' }}
+            </span>
+          </div>
+        } @else {
+          <p class="empty">Agrega sus fechas importantes para ver cuentas regresivas.</p>
+        }
+      </article>
+
+      <article class="panel">
+        <header>
+          <h2>Acciones</h2>
+        </header>
+        <div class="actions">
+          <a class="action" routerLink="/sessions/new">Registrar salida</a>
+          <a class="action" routerLink="/calendar">Abrir calendario</a>
+          <a class="action" routerLink="/summaries">Ver resumen</a>
+          <a class="action" routerLink="/themes">Cambiar tema</a>
+        </div>
+      </article>
+    </section>
+  `,
+  styleUrl: './dashboard.css',
+})
+export class DashboardPage implements OnDestroy {
+  private readonly sessions = inject(SessionsService);
+  private readonly settings = inject(SettingsService);
+  private readonly importantDates = inject(ImportantDatesService);
+  private readonly summaries = inject(SummariesService);
+
+  readonly now = signal(Date.now());
+  readonly busy = signal(false);
+  readonly error = signal<string | null>(null);
+  readonly justStopped = signal<string | null>(null);
+  readonly pending = signal<Session[]>([]);
+  readonly monthSummary = signal<MonthlySummary | null>(null);
+
+  readonly active = this.sessions.active;
+  private readonly timer = setInterval(() => this.now.set(Date.now()), 1000);
+
+  readonly elapsed = computed(() => {
+    const active = this.active();
+    if (!active) return 0;
+    return Math.max(0, (this.now() - new Date(active.started_at).getTime()) / 1000);
+  });
+
+  readonly formatHours = formatHours;
+
+  readonly names = computed(() => {
+    const users = this.settings.users();
+    if (!users.length) return '';
+    if (users.length === 1) return `, ${users[0].display_name}`;
+    return `, ${users[0].display_name} y ${users[1].display_name}`;
+  });
+
+  readonly stats = computed(() => {
+    const settings = this.settings.settings();
+    const summary = this.monthSummary();
+    return {
+      metDays: daysSince(settings?.first_met_date ?? null),
+      relationshipDays: daysSince(settings?.relationship_start_date ?? null),
+      monthHours: summary?.total_hours ?? 0,
+      monthSessions: summary?.total_sessions ?? 0,
+      monthDays: summary?.total_days_together ?? 0,
+    };
+  });
+
+  readonly upcoming = computed<UpcomingEvent | null>(() => {
+    const events = this.importantDates
+      .dates()
+      .map((date) => this.toUpcoming(date))
+      .filter((e): e is UpcomingEvent => e !== null)
+      .sort((a, b) => a.days - b.days);
+    return events[0] ?? null;
+  });
+
+  constructor() {
+    void this.load();
+    effect(() => {
+      const revision = this.sessions.revision();
+      if (revision > 0) void this.refreshPending();
+    });
+  }
+
+  ngOnDestroy(): void {
+    clearInterval(this.timer);
+  }
+
+  private async load(): Promise<void> {
+    try {
+      await this.settings.ensureLoaded();
+      await Promise.all([
+        this.sessions.refreshActive(),
+        this.importantDates.load(),
+      ]);
+      await Promise.all([this.refreshPending(), this.refreshSummary()]);
+    } catch (err) {
+      this.error.set(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private async refreshPending(): Promise<void> {
+    try {
+      this.pending.set(await this.sessions.pendingDetails());
+    } catch {
+      // silencioso: no bloquea el dashboard
+    }
+  }
+
+  private async refreshSummary(): Promise<void> {
+    try {
+      const all = await this.summaries.monthly();
+      const now = new Date();
+      this.monthSummary.set(
+        all.find(
+          (s) => s.year === now.getFullYear() && s.month === now.getMonth() + 1,
+        ) ?? null,
+      );
+    } catch {
+      // silencioso
+    }
+  }
+
+  async toggle(): Promise<void> {
+    this.busy.set(true);
+    this.error.set(null);
+    this.justStopped.set(null);
+
+    try {
+      if (this.active()) {
+        const stopped = await this.sessions.stop();
+        this.justStopped.set(stopped?.id ?? null);
+        await this.refreshPending();
+        await this.refreshSummary();
+      } else {
+        await this.sessions.start();
+      }
+    } catch (err) {
+      this.error.set(
+        err instanceof Error ? err.message : 'No se pudo actualizar el cronómetro.',
+      );
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private toUpcoming(date: ImportantDate): UpcomingEvent | null {
+    if (date.date_type === 'ONE_TIME') {
+      const target = parseDateKey(date.event_date.slice(0, 10));
+      const today = new Date();
+      const days = Math.round(
+        (Date.UTC(target.getFullYear(), target.getMonth(), target.getDate()) -
+          Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) /
+          86_400_000,
+      );
+      if (days < 0) return null;
+      return {
+        title: date.title,
+        label: target.toLocaleDateString('es-MX', {
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+        }),
+        days,
+        isToday: days === 0,
+        color: date.color_hex,
+      };
+    }
+
+    if (date.date_type === 'RECURRING_REMINDER') {
+      const next = this.nextReminder(date);
+      if (!next) return null;
+      return {
+        title: date.title,
+        label: next.date.toLocaleDateString('es-MX', {
+          day: 'numeric',
+          month: 'long',
+        }),
+        days: next.days,
+        isToday: next.days === 0,
+        color: date.color_hex,
+      };
+    }
+
+    const next = nextAnniversary(date.event_date);
+    if (!next) return null;
+    return {
+      title: date.title,
+      label: next.label,
+      days: next.days,
+      isToday: next.isToday,
+      color: date.color_hex,
+    };
+  }
+
+  private nextReminder(date: ImportantDate): { date: Date; days: number } | null {
+    const today = new Date();
+    const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+
+    if (date.recurrence_day_of_month) {
+      for (let offset = 0; offset < 3; offset++) {
+        const candidate = new Date(
+          today.getFullYear(),
+          today.getMonth() + offset,
+          date.recurrence_day_of_month,
+        );
+        const candidateUtc = Date.UTC(
+          candidate.getFullYear(),
+          candidate.getMonth(),
+          candidate.getDate(),
+        );
+        if (candidateUtc >= todayUtc) {
+          return {
+            date: candidate,
+            days: Math.round((candidateUtc - todayUtc) / 86_400_000),
+          };
+        }
+      }
+      return null;
+    }
+
+    if (date.recurrence_interval_days) {
+      const base = date.last_completed_at
+        ? new Date(date.last_completed_at)
+        : parseDateKey(date.event_date.slice(0, 10));
+      const candidate = new Date(base);
+      while (
+        Date.UTC(candidate.getFullYear(), candidate.getMonth(), candidate.getDate()) <
+        todayUtc
+      ) {
+        candidate.setDate(candidate.getDate() + date.recurrence_interval_days);
+      }
+      return {
+        date: candidate,
+        days: Math.max(
+          0,
+          Math.round(
+            (Date.UTC(candidate.getFullYear(), candidate.getMonth(), candidate.getDate()) -
+              todayUtc) /
+              86_400_000,
+          ),
+        ),
+      };
+    }
+
+    return null;
+  }
+}

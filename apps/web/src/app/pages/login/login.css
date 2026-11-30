@@ -1,0 +1,126 @@
+.login {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(160deg, #fff5f7 0%, #ffe3ea 55%, #f4e8ff 100%);
+}
+
+.orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(60px);
+  opacity: 0.55;
+}
+
+.orb-a {
+  width: 320px;
+  height: 320px;
+  background: #ff8fa3;
+  top: -120px;
+  left: -80px;
+}
+
+.orb-b {
+  width: 280px;
+  height: 280px;
+  background: #b7a6ff;
+  bottom: -110px;
+  right: -70px;
+}
+
+.card {
+  position: relative;
+  z-index: 1;
+  width: min(420px, 100%);
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(14px);
+  border-radius: 28px;
+  padding: 40px 28px 32px;
+  box-shadow: 0 30px 60px rgba(91, 33, 66, 0.16);
+  text-align: center;
+}
+
+.brand .heart {
+  display: inline-grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 20px;
+  background: linear-gradient(145deg, #ff5c8a, #ff8fa3);
+  color: #fff;
+  font-size: 2rem;
+  box-shadow: 0 12px 24px rgba(255, 92, 138, 0.35);
+}
+
+.brand h1 {
+  margin: 18px 0 4px;
+  font-size: 2rem;
+  letter-spacing: -0.02em;
+  color: #3f1d2b;
+}
+
+.brand p {
+  margin: 0 0 28px;
+  color: #8a5a6b;
+  font-size: 0.95rem;
+}
+
+.btn-google {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 18px;
+  border-radius: 16px;
+  border: 1px solid #e5e7eb;
+  background: #fff;
+  color: #1f2937;
+  font-weight: 600;
+  font-size: 0.98rem;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn-google:hover:enabled {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.1);
+}
+
+.btn-google:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.g {
+  font-weight: 700;
+  color: #4285f4;
+  font-size: 1.15rem;
+}
+
+.alert {
+  background: #fff1f2;
+  color: #9f1239;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 0.85rem;
+  text-align: left;
+}
+
+.alert.warn {
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.alert code {
+  font-size: 0.8em;
+}
+
+.legal {
+  margin: 22px 0 0;
+  font-size: 0.75rem;
+  color: #9d7a86;
+}

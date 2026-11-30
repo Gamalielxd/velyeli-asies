@@ -1,0 +1,561 @@
+import type { Session as AuthSession } from '@supabase/supabase-js';
+import * as Linking from 'expo-linking';
+import * as SystemUI from 'expo-system-ui';
+import * as WebBrowser from 'expo-web-browser';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  completeLocalSessionDetails,
+  initDb,
+  loadCache,
+  softDeleteLocalSession,
+  stopActiveLocalSession,
+} from './db';
+import { getErrorMessage } from './errors';
+import {
+  cancelTimerNotification,
+  isExpoGo,
+  subscribeForegroundNotificationStop,
+} from './notifications';
+import { isSupabaseConfigured, supabase } from './supabase';
+import { syncAll } from './sync';
+import { resolveActiveTheme } from './theme';
+import {
+  AllowedUser,
+  AppSettings,
+  CacheSnapshot,
+  Category,
+  DEFAULT_THEME,
+  ImportantDate,
+  MonthlyThemeLink,
+  Theme,
+} from './types';
+
+type SettingsPatch = Partial<
+  Pick<
+    AppSettings,
+    | 'first_met_date'
+    | 'relationship_start_date'
+    | 'onboarding_completed'
+    | 'theme_mode'
+    | 'active_theme_id'
+  >
+>;
+
+interface OnboardingPayload {
+  users: Array<{
+    id: string;
+    display_name: string;
+    birth_date: string | null;
+  }>;
+  first_met_date: string;
+  relationship_start_date: string;
+}
+
+interface AppContextValue {
+  ready: boolean;
+  loading: boolean;
+  session: AuthSession | null;
+  allowed: boolean | null;
+  configured: boolean;
+  settings: AppSettings | null;
+  users: AllowedUser[];
+  categories: Category[];
+  themes: Theme[];
+  monthly: MonthlyThemeLink[];
+  importantDates: ImportantDate[];
+  theme: Theme;
+  currentUser: AllowedUser | null;
+  partner: AllowedUser | null;
+  syncing: boolean;
+  syncError: string | null;
+  timerTick: number;
+  signIn: () => Promise<void>;
+  signOut: () => Promise<void>;
+  syncNow: () => Promise<void>;
+  completeOnboarding: (payload: OnboardingPayload) => Promise<void>;
+  updateSettings: (patch: SettingsPatch) => Promise<void>;
+  updateUser: (id: string, patch: Partial<AllowedUser>) => Promise<void>;
+  saveSessionDetails: (
+    id: string,
+    patch: {
+      category_id: string | null;
+      title: string | null;
+      notes: string | null;
+      had_intimacy: boolean;
+      ended_at: string;
+    },
+  ) => Promise<void>;
+  deleteSession: (id: string) => Promise<void>;
+  saveCategory: (input: {
+    id?: string;
+    name: string;
+    color_hex: string;
+    icon_name: string;
+    sort_order?: number;
+  }) => Promise<void>;
+  deleteCategory: (id: string) => Promise<void>;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [ready, setReady] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [users, setUsers] = useState<AllowedUser[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [themes, setThemes] = useState<Theme[]>([]);
+  const [monthly, setMonthly] = useState<MonthlyThemeLink[]>([]);
+  const [importantDates, setImportantDates] = useState<ImportantDate[]>([]);
+  const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [timerTick, setTimerTick] = useState(0);
+  const hydratedFor = useRef<string | null>(null);
+
+  const applySnapshot = useCallback((snapshot: CacheSnapshot) => {
+    setSettings(snapshot.settings);
+    setUsers(snapshot.users);
+    setCategories(snapshot.categories);
+    setThemes(snapshot.themes);
+    setMonthly(snapshot.monthly);
+    setImportantDates(snapshot.importantDates);
+  }, []);
+
+  const refreshCache = useCallback(async () => {
+    applySnapshot(await loadCache());
+  }, [applySnapshot]);
+
+  const syncNow = useCallback(async () => {
+    setSyncing(true);
+    setSyncError(null);
+    try {
+      await syncAll();
+      await refreshCache();
+    } catch (error) {
+      setSyncError(getErrorMessage(error));
+    } finally {
+      setSyncing(false);
+    }
+  }, [refreshCache]);
+
+  useEffect(() => {
+    let mounted = true;
+
+    void (async () => {
+      await initDb();
+      const snapshot = await loadCache();
+      if (!mounted) return;
+      applySnapshot(snapshot);
+
+      if (!isExpoGo) {
+        try {
+          const background =
+            require('./background') as typeof import('./background');
+          void background.registerBackgroundSync();
+        } catch {
+          // La tarea de fondo no está disponible en este entorno.
+        }
+      }
+
+      const { data } = await supabase.auth.getSession();
+      if (!mounted) return;
+      setSession(data.session);
+      setReady(true);
+      if (!data.session) setLoading(false);
+    })();
+
+    const { data: authListener } = supabase.auth.onAuthStateChange(
+      (_event, nextSession) => {
+        setSession(nextSession);
+        if (!nextSession) {
+          hydratedFor.current = null;
+          setAllowed(null);
+          setLoading(false);
+        }
+      },
+    );
+
+    return () => {
+      mounted = false;
+      authListener.subscription.unsubscribe();
+    };
+  }, [applySnapshot]);
+
+  useEffect(() => {
+    if (!ready) return;
+
+    if (!session) {
+      setAllowed(null);
+      setLoading(false);
+      return;
+    }
+
+    if (hydratedFor.current === session.user.id) return;
+    hydratedFor.current = session.user.id;
+
+    void (async () => {
+      setLoading(true);
+      setSyncError(null);
+
+      const snapshot = await loadCache();
+      const email = (session.user.email ?? '').toLowerCase();
+      let granted = snapshot.users.some(
+        (user) => user.email.toLowerCase() === email,
+      );
+
+      if (!granted && email) {
+        try {
+          const { data, error } = await supabase
+            .from('allowed_users')
+            .select('id')
+            .eq('email', email)
+            .maybeSingle();
+          if (error) throw error;
+          granted = !!data;
+        } catch (error) {
+          setSyncError(getErrorMessage(error));
+        }
+      }
+
+      setAllowed(granted);
+      if (!granted) {
+        setLoading(false);
+        return;
+      }
+
+      try {
+        await syncAll();
+        await refreshCache();
+      } catch (error) {
+        setSyncError(getErrorMessage(error));
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [ready, session, refreshCache]);
+
+  useEffect(() => {
+    if (!ready || isExpoGo) return;
+
+    return subscribeForegroundNotificationStop(() => {
+      void (async () => {
+        await stopActiveLocalSession();
+        await cancelTimerNotification();
+        setTimerTick((tick) => tick + 1);
+        void syncNow();
+      })();
+    });
+  }, [ready, syncNow]);
+
+  const signIn = useCallback(async () => {
+    const redirectTo = Linking.createURL('auth-callback');
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo,
+        skipBrowserRedirect: true,
+        queryParams: { prompt: 'select_account' },
+      },
+    });
+
+    if (error) throw error;
+    if (!data.url) throw new Error('No se pudo iniciar el flujo de Google');
+
+    const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+    if (result.type !== 'success') return;
+
+    const parsed = new URL(result.url);
+    const description =
+      parsed.searchParams.get('error_description') ??
+      new URLSearchParams(parsed.hash.replace(/^#/, '')).get(
+        'error_description',
+      );
+    if (description) throw new Error(description);
+
+    const code = parsed.searchParams.get('code');
+    if (code) {
+      const { error: exchangeError } =
+        await supabase.auth.exchangeCodeForSession(code);
+      if (exchangeError) throw exchangeError;
+      return;
+    }
+
+    const hash = new URLSearchParams(parsed.hash.replace(/^#/, ''));
+    const accessToken = hash.get('access_token');
+    const refreshToken = hash.get('refresh_token');
+    if (accessToken && refreshToken) {
+      const { error: setError } = await supabase.auth.setSession({
+        access_token: accessToken,
+        refresh_token: refreshToken,
+      });
+      if (setError) throw setError;
+    }
+  }, []);
+
+  const signOut = useCallback(async () => {
+    await supabase.auth.signOut();
+    hydratedFor.current = null;
+    setAllowed(null);
+    setSession(null);
+  }, []);
+
+  const completeOnboarding = useCallback(
+    async (payload: OnboardingPayload) => {
+      for (const user of payload.users) {
+        const { error } = await supabase
+          .from('allowed_users')
+          .update({
+            display_name: user.display_name.trim(),
+            birth_date: user.birth_date,
+          })
+          .eq('id', user.id);
+        if (error) throw error;
+      }
+
+      const { error: settingsError } = await supabase
+        .from('app_settings')
+        .update({
+          first_met_date: payload.first_met_date,
+          relationship_start_date: payload.relationship_start_date,
+          onboarding_completed: true,
+        })
+        .eq('id', 1);
+      if (settingsError) throw settingsError;
+
+      const rows: Array<Record<string, unknown>> = [];
+      payload.users.slice(0, 2).forEach((user, index) => {
+        if (!user.birth_date) return;
+        rows.push({
+          system_key: `PARTNER_${index + 1}_BIRTHDAY`,
+          title: `Cumpleaños de ${user.display_name.trim()}`,
+          description: 'Cumpleaños registrado en el onboarding',
+          date_type: 'ANNUAL_MILESTONE',
+          event_date: user.birth_date,
+          icon_name: 'cake',
+          color_hex: '#FF8FA3',
+        });
+      });
+      rows.push({
+        system_key: 'FIRST_MET',
+        title: 'El día que nos conocimos',
+        description: 'Aniversario de cuando nos conocimos',
+        date_type: 'ANNUAL_MILESTONE',
+        event_date: payload.first_met_date,
+        icon_name: 'sparkles',
+        color_hex: '#4D96FF',
+      });
+      rows.push({
+        system_key: 'ANNIVERSARY',
+        title: 'Nuestro aniversario de novios',
+        description: 'Aniversario de cuando nos hicimos novios',
+        date_type: 'ANNUAL_MILESTONE',
+        event_date: payload.relationship_start_date,
+        icon_name: 'heart',
+        color_hex: '#FF5C8A',
+      });
+
+      const { error: datesError } = await supabase
+        .from('important_dates')
+        .upsert(rows, { onConflict: 'system_key' });
+      if (datesError) throw datesError;
+
+      await syncNow();
+    },
+    [syncNow],
+  );
+
+  const updateSettings = useCallback(
+    async (patch: SettingsPatch) => {
+      const { error } = await supabase
+        .from('app_settings')
+        .update(patch)
+        .eq('id', 1);
+      if (error) throw error;
+      await syncNow();
+    },
+    [syncNow],
+  );
+
+  const updateUser = useCallback(
+    async (id: string, patch: Partial<AllowedUser>) => {
+      const { error } = await supabase
+        .from('allowed_users')
+        .update(patch)
+        .eq('id', id);
+      if (error) throw error;
+      await syncNow();
+    },
+    [syncNow],
+  );
+
+  const saveSessionDetails = useCallback(
+    async (
+      id: string,
+      patch: {
+        category_id: string | null;
+        title: string | null;
+        notes: string | null;
+        had_intimacy: boolean;
+        ended_at: string;
+      },
+    ) => {
+      await completeLocalSessionDetails(id, patch);
+      await syncNow();
+    },
+    [syncNow],
+  );
+
+  const deleteSession = useCallback(
+    async (id: string) => {
+      await softDeleteLocalSession(id);
+      await syncNow();
+    },
+    [syncNow],
+  );
+
+  const saveCategory = useCallback(
+    async (input: {
+      id?: string;
+      name: string;
+      color_hex: string;
+      icon_name: string;
+      sort_order?: number;
+    }) => {
+      if (input.id) {
+        const { error } = await supabase
+          .from('categories')
+          .update({
+            name: input.name,
+            color_hex: input.color_hex,
+            icon_name: input.icon_name,
+            sort_order: input.sort_order ?? 0,
+          })
+          .eq('id', input.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from('categories').insert({
+          name: input.name,
+          color_hex: input.color_hex,
+          icon_name: input.icon_name,
+          sort_order: input.sort_order ?? 0,
+        });
+        if (error) throw error;
+      }
+      await syncNow();
+    },
+    [syncNow],
+  );
+
+  const deleteCategory = useCallback(
+    async (id: string) => {
+      const { error } = await supabase
+        .from('categories')
+        .update({ deleted_at: new Date().toISOString() })
+        .eq('id', id);
+      if (error) throw error;
+      await syncNow();
+    },
+    [syncNow],
+  );
+
+  const theme = useMemo(
+    () => resolveActiveTheme(settings, themes, monthly, DEFAULT_THEME),
+    [settings, themes, monthly],
+  );
+
+  useEffect(() => {
+    void SystemUI.setBackgroundColorAsync(theme.background_color).catch(
+      () => undefined,
+    );
+  }, [theme.background_color]);
+
+  const currentUser = useMemo(() => {
+    const email = (session?.user.email ?? '').toLowerCase();
+    return users.find((user) => user.email.toLowerCase() === email) ?? null;
+  }, [session, users]);
+
+  const partner = useMemo(
+    () => users.find((user) => user.id !== currentUser?.id) ?? null,
+    [users, currentUser],
+  );
+
+  const value = useMemo<AppContextValue>(
+    () => ({
+      ready,
+      loading,
+      session,
+      allowed,
+      configured: isSupabaseConfigured,
+      settings,
+      users,
+      categories,
+      themes,
+      monthly,
+      importantDates,
+      theme,
+      currentUser,
+      partner,
+      syncing,
+      syncError,
+      timerTick,
+      signIn,
+      signOut,
+      syncNow,
+      completeOnboarding,
+      updateSettings,
+      updateUser,
+      saveSessionDetails,
+      deleteSession,
+      saveCategory,
+      deleteCategory,
+    }),
+    [
+      ready,
+      loading,
+      session,
+      allowed,
+      settings,
+      users,
+      categories,
+      themes,
+      monthly,
+      importantDates,
+      theme,
+      currentUser,
+      partner,
+      syncing,
+      syncError,
+      timerTick,
+      signIn,
+      signOut,
+      syncNow,
+      completeOnboarding,
+      updateSettings,
+      updateUser,
+      saveSessionDetails,
+      deleteSession,
+      saveCategory,
+      deleteCategory,
+    ],
+  );
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export function useApp(): AppContextValue {
+  const context = useContext(AppContext);
+  if (!context) {
+    throw new Error('useApp debe usarse dentro de AppProvider');
+  }
+  return context;
+}

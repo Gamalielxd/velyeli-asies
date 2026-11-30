@@ -1,0 +1,128 @@
+import { Component, computed, input, output } from '@angular/core';
+import { ImportantDate, Session } from '../../core/models';
+import {
+  dateKey,
+  parseDateKey,
+  weekdayLabels,
+} from '../../core/date.utils';
+
+interface CalendarDot {
+  color: string;
+  label: string;
+}
+
+interface CalendarCell {
+  day: number;
+  key: string | null;
+  inMonth: boolean;
+  isToday: boolean;
+  dots: CalendarDot[];
+  hasEvent: boolean;
+}
+
+@Component({
+  selector: 'app-dots-calendar',
+  template: `
+    <div class="calendar">
+      <div class="weekdays">
+        @for (label of weekdays; track $index) {
+          <span>{{ label }}</span>
+        }
+      </div>
+      <div class="grid">
+        @for (cell of cells(); track cell.key ?? $index) {
+          @if (cell.key) {
+            <button
+              type="button"
+              class="day"
+              [class.out]="!cell.inMonth"
+              [class.today]="cell.isToday"
+              (click)="daySelected.emit(cell.key)"
+            >
+              <span class="num">{{ cell.day }}</span>
+              @if (cell.hasEvent) {
+                <span class="event">★</span>
+              }
+              <span class="dots">
+                @for (dot of cell.dots; track $index) {
+                  <span class="dot" [style.background]="dot.color" [title]="dot.label"></span>
+                }
+              </span>
+            </button>
+          } @else {
+            <span class="day empty"></span>
+          }
+        }
+      </div>
+    </div>
+  `,
+  styleUrl: './dots-calendar.css',
+})
+export class DotsCalendar {
+  readonly year = input.required<number>();
+  readonly month = input.required<number>();
+  readonly sessions = input<Session[]>([]);
+  readonly importantDates = input<ImportantDate[]>([]);
+  readonly daySelected = output<string>();
+
+  readonly weekdays = weekdayLabels();
+
+  readonly cells = computed<CalendarCell[]>(() => {
+    const year = this.year();
+    const month = this.month();
+    const sessions = this.sessions();
+    const dates = this.importantDates();
+
+    const sessionsByDay = new Map<string, Session[]>();
+    for (const session of sessions) {
+      const key = dateKey(new Date(session.started_at));
+      const bucket = sessionsByDay.get(key) ?? [];
+      bucket.push(session);
+      sessionsByDay.set(key, bucket);
+    }
+
+    const eventKeys = new Set<string>();
+    for (const date of dates) {
+      if (date.date_type === 'ONE_TIME') {
+        eventKeys.add(date.event_date.slice(0, 10));
+      } else {
+        const parsed = parseDateKey(date.event_date.slice(0, 10));
+        const occurrence = new Date(year, parsed.getMonth(), parsed.getDate());
+        eventKeys.add(dateKey(occurrence));
+      }
+    }
+
+    const first = new Date(year, month - 1, 1);
+    const last = new Date(year, month, 0);
+    const mondayOffset = (first.getDay() + 6) % 7;
+    const totalCells = Math.ceil((mondayOffset + last.getDate()) / 7) * 7;
+    const todayKey = dateKey(new Date());
+
+    const cells: CalendarCell[] = [];
+    for (let i = 0; i < totalCells; i++) {
+      const dayNumber = i - mondayOffset + 1;
+      const date = new Date(year, month - 1, dayNumber);
+      const inMonth = dayNumber >= 1 && dayNumber <= last.getDate();
+      const key = inMonth ? dateKey(date) : null;
+
+      const dots: CalendarDot[] = [];
+      if (key) {
+        for (const session of sessionsByDay.get(key) ?? []) {
+          const color = session.categories?.color_hex ?? '#94A3B8';
+          const label = session.categories?.name ?? 'Sin categoría';
+          if (!dots.some((d) => d.color === color)) dots.push({ color, label });
+        }
+      }
+
+      cells.push({
+        day: date.getDate(),
+        key,
+        inMonth,
+        isToday: key === todayKey,
+        dots,
+        hasEvent: key ? eventKeys.has(key) : false,
+      });
+    }
+    return cells;
+  });
+}

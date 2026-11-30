@@ -1,0 +1,104 @@
+.back {
+  display: inline-block;
+  margin-bottom: 4px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-primary);
+  text-decoration: none;
+}
+
+.page-head h1 {
+  text-transform: capitalize;
+}
+
+.timeline {
+  display: grid;
+  gap: 12px;
+}
+
+.session {
+  display: flex;
+  gap: 0;
+  background: var(--color-surface);
+  color: var(--color-on-surface);
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+
+.rail {
+  width: 6px;
+  flex-shrink: 0;
+}
+
+.session-body {
+  flex: 1;
+  padding: 16px 16px 14px;
+}
+
+.session-body header {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.time {
+  font-size: 0.75rem;
+  font-weight: 600;
+  opacity: 0.55;
+  letter-spacing: 0.02em;
+}
+
+.session-body h2 {
+  margin: 2px 0 0;
+  font-size: 1.05rem;
+  letter-spacing: -0.01em;
+}
+
+.duration {
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+  color: var(--color-primary);
+  padding: 4px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.chip {
+  background: color-mix(in srgb, var(--color-on-surface) 6%, transparent);
+  color: var(--color-on-surface);
+}
+
+.chip.warn {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.notes {
+  margin: 0 0 10px;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  opacity: 0.8;
+}
+
+.session-body footer {
+  margin-top: 12px;
+}
+
+.edit {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-primary);
+  text-decoration: none;
+}

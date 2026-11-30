@@ -1,0 +1,44 @@
+.back {
+  display: inline-block;
+  margin-bottom: 4px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-primary);
+  text-decoration: none;
+}
+
+.actions {
+  margin-top: 18px;
+  justify-content: space-between;
+}
+
+.danger-text {
+  color: #dc2626;
+  border-color: #fecaca;
+}
+
+.upload {
+  display: inline-flex;
+  margin-top: 14px;
+  cursor: pointer;
+}
+
+.upload input {
+  display: none;
+}
+
+.upload span {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 12px;
+  padding: 11px 16px;
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+  color: var(--color-primary);
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.tiny {
+  font-size: 0.72rem;
+  margin-top: 6px;
+}

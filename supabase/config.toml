@@ -1,0 +1,9 @@
+project_id = "velyeli"
+
+# Safari iOS no puede enviar el header Authorization en <video src>, por eso
+# drive-media acepta ?token= y valida el JWT manualmente dentro de la función.
+[functions.drive-media]
+verify_jwt = false
+
+[functions.drive-upload-url]
+verify_jwt = true
