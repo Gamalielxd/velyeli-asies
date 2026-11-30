@@ -1,6 +1,6 @@
 export const environment = {
   production: true,
-  supabaseUrl: 'https://placeholder.supabase.co',
+  supabaseUrl: 'https://knitflixizqzlerrctpn.supabase.co',
   supabaseAnonKey: 'replace-with-your-supabase-anon-key',
   get isSupabaseConfigured(): boolean {
     return (

@@ -1,4 +1,5 @@
 import React from 'react';
+import type { ColorProp } from 'react-native-android-widget';
 import { getActiveLocalSession, loadCache } from '../lib/db';
 import { formatDuration } from '../lib/dates';
 import { resolveActiveTheme } from '../lib/theme';
@@ -27,7 +28,7 @@ export async function buildTimerWidget(): Promise<React.JSX.Element> {
       style={{
         width: 'match_parent',
         height: 'match_parent',
-        backgroundColor: theme.primary_color,
+        backgroundColor: theme.primary_color as ColorProp,
         borderRadius: 20,
         padding: 14,
         flexDirection: 'column',

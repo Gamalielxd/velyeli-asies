@@ -1,0 +1,614 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { Page } from '../../components/Page';
+import { PrimaryButton } from '../../components/PrimaryButton';
+import { useApp } from '../../lib/app-context';
+import {
+  dateKey,
+  formatDuration,
+  formatHours,
+  formatTime,
+  monthName,
+  parseDateKey,
+} from '../../lib/dates';
+import { dayKeyOf, loadMonthLocal } from '../../lib/db';
+import { getContrastTextColor } from '../../lib/theme';
+import type { LocalSession } from '../../lib/types';
+
+const WEEKDAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
+
+interface CalendarCell {
+  day: number;
+  key: string | null;
+  isToday: boolean;
+  dots: string[];
+  hasEvent: boolean;
+}
+
+export default function CalendarScreen() {
+  const router = useRouter();
+  const { categories, importantDates, theme, syncing, timerTick } = useApp();
+
+  const today = useMemo(() => new Date(), []);
+  const [year, setYear] = useState(today.getFullYear());
+  const [month, setMonth] = useState(today.getMonth() + 1);
+  const [selectedKey, setSelectedKey] = useState(() => dateKey(new Date()));
+  const [sessions, setSessions] = useState<LocalSession[]>([]);
+
+  const loadMonth = useCallback(async () => {
+    const rows = await loadMonthLocal(year, month);
+    setSessions(rows);
+  }, [year, month]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadMonth();
+    }, [loadMonth]),
+  );
+
+  useEffect(() => {
+    void loadMonth();
+  }, [loadMonth, syncing, timerTick]);
+
+  const sessionsByDay = useMemo(() => {
+    const map = new Map<string, LocalSession[]>();
+    for (const session of sessions) {
+      const key = dayKeyOf(session);
+      const bucket = map.get(key) ?? [];
+      bucket.push(session);
+      map.set(key, bucket);
+    }
+    return map;
+  }, [sessions]);
+
+  const monthHours = useMemo(
+    () =>
+      sessions.reduce((acc, session) => {
+        if (!session.ended_at) return acc;
+        return (
+          acc +
+          (new Date(session.ended_at).getTime() -
+            new Date(session.started_at).getTime()) /
+            3_600_000
+        );
+      }, 0),
+    [sessions],
+  );
+
+  const cells = useMemo<CalendarCell[]>(() => {
+    const first = new Date(year, month - 1, 1);
+    const last = new Date(year, month, 0);
+    const eventKeys = new Set<string>();
+    for (const item of importantDates) {
+      if (item.date_type === 'ONE_TIME') {
+        eventKeys.add(item.event_date.slice(0, 10));
+      } else if (item.date_type === 'RECURRING_REMINDER') {
+        if (item.recurrence_day_of_month) {
+          const clamped = Math.min(item.recurrence_day_of_month, last.getDate());
+          eventKeys.add(dateKey(new Date(year, month - 1, clamped)));
+        } else if (item.recurrence_interval_days) {
+          const step = item.recurrence_interval_days;
+          const base = item.last_completed_at
+            ? new Date(item.last_completed_at)
+            : parseDateKey(item.event_date.slice(0, 10));
+          const cursor = new Date(
+            base.getFullYear(),
+            base.getMonth(),
+            base.getDate(),
+          );
+          if (cursor < first) {
+            const diffDays = Math.floor(
+              (Date.UTC(first.getFullYear(), first.getMonth(), first.getDate()) -
+                Date.UTC(cursor.getFullYear(), cursor.getMonth(), cursor.getDate())) /
+                86_400_000,
+            );
+            cursor.setDate(cursor.getDate() + Math.ceil(diffDays / step) * step);
+          }
+          while (cursor <= last) {
+            if (cursor >= first) eventKeys.add(dateKey(cursor));
+            cursor.setDate(cursor.getDate() + step);
+          }
+        }
+      } else {
+        const parsed = parseDateKey(item.event_date.slice(0, 10));
+        eventKeys.add(dateKey(new Date(year, parsed.getMonth(), parsed.getDate())));
+      }
+    }
+
+    const mondayOffset = (first.getDay() + 6) % 7;
+    const totalCells = Math.ceil((mondayOffset + last.getDate()) / 7) * 7;
+    const todayKey = dateKey(new Date());
+
+    const grid: CalendarCell[] = [];
+    for (let i = 0; i < totalCells; i++) {
+      const dayNumber = i - mondayOffset + 1;
+      const inMonth = dayNumber >= 1 && dayNumber <= last.getDate();
+      if (!inMonth) {
+        grid.push({
+          day: 0,
+          key: null,
+          isToday: false,
+          dots: [],
+          hasEvent: false,
+        });
+        continue;
+      }
+
+      const key = dateKey(new Date(year, month - 1, dayNumber));
+      const dots: string[] = [];
+      for (const session of sessionsByDay.get(key) ?? []) {
+        const color = session.category_color ?? '#94A3B8';
+        if (!dots.includes(color)) dots.push(color);
+      }
+
+      grid.push({
+        day: dayNumber,
+        key,
+        isToday: key === todayKey,
+        dots: dots.slice(0, 4),
+        hasEvent: eventKeys.has(key),
+      });
+    }
+    return grid;
+  }, [year, month, sessionsByDay, importantDates]);
+
+  const selectedSessions = useMemo(
+    () => sessionsByDay.get(selectedKey) ?? [],
+    [sessionsByDay, selectedKey],
+  );
+
+  const selectedHours = useMemo(
+    () =>
+      selectedSessions.reduce((acc, session) => {
+        if (!session.ended_at) return acc;
+        return (
+          acc +
+          (new Date(session.ended_at).getTime() -
+            new Date(session.started_at).getTime()) /
+            3_600_000
+        );
+      }, 0),
+    [selectedSessions],
+  );
+
+  const selectedLabel = useMemo(() => {
+    const parsed = parseDateKey(selectedKey);
+    return parsed.toLocaleDateString('es-MX', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+    });
+  }, [selectedKey]);
+
+  const onPrimary = getContrastTextColor(theme.primary_color);
+  const onSurface = getContrastTextColor(theme.surface_color);
+  const onBackground = getContrastTextColor(theme.background_color);
+  const mutedColor = onSurface === '#FFFFFF' ? '#D1D5DB' : '#6B7280';
+
+  function moveMonth(delta: number) {
+    const next = new Date(year, month - 1 + delta, 1);
+    setYear(next.getFullYear());
+    setMonth(next.getMonth() + 1);
+    setSelectedKey(dateKey(next));
+  }
+
+  return (
+    <Page contentStyle={{ gap: 18 }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}
+      >
+        <View>
+          <Text
+            style={{
+              fontSize: 28,
+              fontWeight: '800',
+              color: onBackground,
+              letterSpacing: -0.5,
+            }}
+          >
+            Calendario
+          </Text>
+          <Text style={{ color: mutedColor, fontSize: 13 }}>
+            {formatHours(monthHours)} · {sessions.length} salida(s) este mes
+          </Text>
+        </View>
+        <Pressable
+          onPress={() =>
+            router.push({
+              pathname: '/session/[id]',
+              params: { id: 'new', date: selectedKey },
+            })
+          }
+          style={{
+            backgroundColor: theme.primary_color,
+            borderRadius: 999,
+            paddingHorizontal: 14,
+            paddingVertical: 9,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 4,
+          }}
+        >
+          <Ionicons name="add" size={18} color={onPrimary} />
+          <Text style={{ color: onPrimary, fontWeight: '700', fontSize: 13 }}>
+            Salida
+          </Text>
+        </Pressable>
+      </View>
+
+      <View
+        style={{
+          backgroundColor: theme.surface_color,
+          borderRadius: 20,
+          padding: 16,
+          gap: 14,
+        }}
+      >
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
+          <Pressable
+            onPress={() => moveMonth(-1)}
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 18,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: theme.background_color,
+            }}
+          >
+            <Ionicons name="chevron-back" size={20} color={theme.primary_color} />
+          </Pressable>
+
+          <Text style={{ fontSize: 18, fontWeight: '800', color: onSurface }}>
+            {monthName(month)} {year}
+          </Text>
+
+          <Pressable
+            onPress={() => moveMonth(1)}
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 18,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: theme.background_color,
+            }}
+          >
+            <Ionicons
+              name="chevron-forward"
+              size={20}
+              color={theme.primary_color}
+            />
+          </Pressable>
+        </View>
+
+        <View style={{ flexDirection: 'row' }}>
+          {WEEKDAYS.map((label, index) => (
+            <Text
+              key={`${label}-${index}`}
+              style={{
+                flex: 1,
+                textAlign: 'center',
+                fontSize: 12,
+                fontWeight: '700',
+                color: mutedColor,
+              }}
+            >
+              {label}
+            </Text>
+          ))}
+        </View>
+
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+          {cells.map((cell, index) => {
+            if (!cell.key) {
+              return (
+                <View
+                  key={`empty-${index}`}
+                  style={{ width: '14.2857%', height: 50 }}
+                />
+              );
+            }
+
+            const isSelected = cell.key === selectedKey;
+            return (
+              <Pressable
+                key={cell.key}
+                onPress={() => setSelectedKey(cell.key!)}
+                style={{
+                  width: '14.2857%',
+                  height: 50,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderRadius: 12,
+                  backgroundColor: isSelected
+                    ? theme.primary_color
+                    : cell.isToday
+                      ? theme.background_color
+                      : 'transparent',
+                  gap: 2,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                  <Text
+                    style={{
+                      fontSize: 14,
+                      fontWeight: isSelected || cell.isToday ? '800' : '600',
+                      color: isSelected ? onPrimary : onSurface,
+                    }}
+                  >
+                    {cell.day}
+                  </Text>
+                  {cell.hasEvent ? (
+                    <Text
+                      style={{
+                        fontSize: 9,
+                        color: isSelected ? onPrimary : theme.primary_color,
+                      }}
+                    >
+                      ★
+                    </Text>
+                  ) : null}
+                </View>
+
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    gap: 3,
+                    height: 6,
+                    alignItems: 'center',
+                  }}
+                >
+                  {cell.dots.map((color) => (
+                    <View
+                      key={color}
+                      style={{
+                        width: 5,
+                        height: 5,
+                        borderRadius: 2.5,
+                        backgroundColor: isSelected ? onPrimary : color,
+                      }}
+                    />
+                  ))}
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      {categories.length > 0 ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {categories.map((category) => (
+            <View
+              key={category.id}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                backgroundColor: theme.surface_color,
+                borderRadius: 999,
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+              }}
+            >
+              <View
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: 4,
+                  backgroundColor: category.color_hex,
+                }}
+              />
+              <Text style={{ fontSize: 12, fontWeight: '600', color: onSurface }}>
+                {category.name}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
+      <View style={{ gap: 10 }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'baseline',
+            justifyContent: 'space-between',
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 17,
+              fontWeight: '800',
+              color: onBackground,
+              textTransform: 'capitalize',
+            }}
+          >
+            {selectedLabel}
+          </Text>
+          <Text style={{ fontSize: 13, fontWeight: '700', color: theme.primary_color }}>
+            {formatHours(selectedHours)}
+          </Text>
+        </View>
+
+        {selectedSessions.length > 0 ? (
+          selectedSessions.map((session) => {
+            const durationSeconds = session.ended_at
+              ? Math.max(
+                  0,
+                  Math.floor(
+                    (new Date(session.ended_at).getTime() -
+                      new Date(session.started_at).getTime()) /
+                      1000,
+                  ),
+                )
+              : 0;
+
+            return (
+              <Pressable
+                key={session.id}
+                onPress={() => router.push(`/session/${session.id}`)}
+                style={{
+                  backgroundColor: theme.surface_color,
+                  borderRadius: 16,
+                  padding: 14,
+                  flexDirection: 'row',
+                  gap: 12,
+                }}
+              >
+                <View
+                  style={{
+                    width: 4,
+                    borderRadius: 2,
+                    backgroundColor: session.category_color ?? '#94A3B8',
+                  }}
+                />
+                <View style={{ flex: 1, gap: 6 }}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, color: mutedColor, fontWeight: '600' }}>
+                      {formatTime(session.started_at)}
+                      {session.ended_at
+                        ? ` – ${formatTime(session.ended_at)}`
+                        : ' · En curso'}
+                    </Text>
+                    {session.ended_at ? (
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: '700',
+                          color: theme.primary_color,
+                        }}
+                      >
+                        {formatDuration(durationSeconds)}
+                      </Text>
+                    ) : null}
+                  </View>
+
+                  <Text
+                    style={{ fontSize: 16, fontWeight: '800', color: onSurface }}
+                  >
+                    {session.title || session.category_name || 'Sin categoría'}
+                  </Text>
+
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    {session.had_intimacy ? (
+                      <View
+                        style={{
+                          backgroundColor: '#FCE7F3',
+                          paddingHorizontal: 8,
+                          paddingVertical: 3,
+                          borderRadius: 999,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '700',
+                            color: '#BE185D',
+                          }}
+                        >
+                          ♥ Amorcito
+                        </Text>
+                      </View>
+                    ) : null}
+                    {session.status === 'PENDING_DETAILS' ? (
+                      <View
+                        style={{
+                          backgroundColor: '#FEF3C7',
+                          paddingHorizontal: 8,
+                          paddingVertical: 3,
+                          borderRadius: 999,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '700',
+                            color: '#92400E',
+                          }}
+                        >
+                          Por completar
+                        </Text>
+                      </View>
+                    ) : null}
+                    {session.sync_status !== 'SYNCED' ? (
+                      <View
+                        style={{
+                          backgroundColor: '#E0E7FF',
+                          paddingHorizontal: 8,
+                          paddingVertical: 3,
+                          borderRadius: 999,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '700',
+                            color: '#3730A3',
+                          }}
+                        >
+                          Sin subir
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  {session.notes ? (
+                    <Text
+                      numberOfLines={2}
+                      style={{ fontSize: 13, color: mutedColor, lineHeight: 18 }}
+                    >
+                      {session.notes}
+                    </Text>
+                  ) : null}
+                </View>
+              </Pressable>
+            );
+          })
+        ) : (
+          <View
+            style={{
+              backgroundColor: theme.surface_color,
+              borderRadius: 16,
+              padding: 18,
+              alignItems: 'center',
+              gap: 10,
+            }}
+          >
+            <Text style={{ color: mutedColor, fontSize: 14 }}>
+              No hay salidas registradas este día.
+            </Text>
+            <PrimaryButton
+              label="Registrar salida en esta fecha"
+              variant="outline"
+              onPress={() =>
+                router.push({
+                  pathname: '/session/[id]',
+                  params: { id: 'new', date: selectedKey },
+                })
+              }
+            />
+          </View>
+        )}
+      </View>
+    </Page>
+  );
+}

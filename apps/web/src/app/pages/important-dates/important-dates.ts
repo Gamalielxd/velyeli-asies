@@ -106,12 +106,25 @@ interface DateCard {
               <strong>{{ card.date.title }}</strong>
               <p>{{ card.nextLabel }}</p>
             </div>
+            @if (card.days !== Infinity) {
+              <span class="countdown" [class.today]="card.isToday">
+                {{ card.isToday ? 'Hoy' : card.days + 'd' }}
+              </span>
+            }
             <button
               type="button"
               class="btn btn-secondary small"
               (click)="markDone(card.date)"
             >
               Listo
+            </button>
+            <button
+              type="button"
+              class="icon-btn"
+              aria-label="Eliminar"
+              (click)="remove(card.date)"
+            >
+              ×
             </button>
           </article>
         }
@@ -160,14 +173,14 @@ export class ImportantDatesPage {
     notifyDaysBefore: 1,
   };
 
+  readonly Infinity = Number.POSITIVE_INFINITY;
+
   readonly cards = computed<DateCard[]>(() =>
     this.service.dates().map((date) => this.toCard(date)),
   );
   readonly milestones = computed(() =>
     this.cards().filter(
-      (c) =>
-        (c.date.date_type === 'ANNUAL_MILESTONE' && !!c.date.system_key) ||
-        (c.date.date_type === 'ONE_TIME' && false),
+      (c) => c.date.date_type === 'ANNUAL_MILESTONE' && !!c.date.system_key,
     ),
   );
   readonly reminders = computed(() =>

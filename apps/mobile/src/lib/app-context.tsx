@@ -13,6 +13,8 @@ import React, {
 } from 'react';
 import {
   completeLocalSessionDetails,
+  createManualLocalSession,
+  getActiveLocalSession,
   initDb,
   loadCache,
   softDeleteLocalSession,
@@ -22,11 +24,13 @@ import { getErrorMessage } from './errors';
 import {
   cancelTimerNotification,
   isExpoGo,
+  showTimerNotification,
   subscribeForegroundNotificationStop,
 } from './notifications';
 import { isSupabaseConfigured, supabase } from './supabase';
 import { syncAll } from './sync';
 import { resolveActiveTheme } from './theme';
+import { updateTimerWidget } from '../widgets/VelyeliWidget';
 import {
   AllowedUser,
   AppSettings,
@@ -83,6 +87,14 @@ interface AppContextValue {
   completeOnboarding: (payload: OnboardingPayload) => Promise<void>;
   updateSettings: (patch: SettingsPatch) => Promise<void>;
   updateUser: (id: string, patch: Partial<AllowedUser>) => Promise<void>;
+  createManualSession: (input: {
+    category_id: string | null;
+    title: string | null;
+    notes: string | null;
+    had_intimacy: boolean;
+    started_at: string;
+    ended_at: string;
+  }) => Promise<string>;
   saveSessionDetails: (
     id: string,
     patch: {
@@ -90,6 +102,7 @@ interface AppContextValue {
       title: string | null;
       notes: string | null;
       had_intimacy: boolean;
+      started_at?: string;
       ended_at: string;
     },
   ) => Promise<void>;
@@ -218,7 +231,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const { data, error } = await supabase
             .from('allowed_users')
             .select('id')
-            .eq('email', email)
+            .ilike('email', email)
             .maybeSingle();
           if (error) throw error;
           granted = !!data;
@@ -251,11 +264,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       void (async () => {
         await stopActiveLocalSession();
         await cancelTimerNotification();
+        await updateTimerWidget();
         setTimerTick((tick) => tick + 1);
         void syncNow();
       })();
     });
   }, [ready, syncNow]);
+
+  useEffect(() => {
+    if (!ready || !session || allowed !== true || !isSupabaseConfigured) return;
+
+    const channel = supabase
+      .channel('velyeli-mobile-sessions-live')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'sessions' },
+        () => {
+          void (async () => {
+            try {
+              await syncAll();
+              await refreshCache();
+              const active = await getActiveLocalSession();
+              if (active) {
+                await showTimerNotification(active.started_at);
+              } else {
+                await cancelTimerNotification();
+              }
+              await updateTimerWidget();
+              setTimerTick((tick) => tick + 1);
+            } catch {
+              // Ignora fallos temporales de red; el background sync reintentará.
+            }
+          })();
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [ready, session, allowed, refreshCache]);
 
   const signIn = useCallback(async () => {
     const redirectTo = Linking.createURL('auth-callback');
@@ -398,6 +446,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [syncNow],
   );
 
+  const currentUser = useMemo(() => {
+    const email = (session?.user.email ?? '').toLowerCase();
+    return users.find((user) => user.email.toLowerCase() === email) ?? null;
+  }, [session, users]);
+
+  const partner = useMemo(
+    () => users.find((user) => user.id !== currentUser?.id) ?? null,
+    [users, currentUser],
+  );
+
+  const createManualSession = useCallback(
+    async (input: {
+      category_id: string | null;
+      title: string | null;
+      notes: string | null;
+      had_intimacy: boolean;
+      started_at: string;
+      ended_at: string;
+    }) => {
+      const created = await createManualLocalSession({
+        ...input,
+        created_by: currentUser?.id ?? null,
+      });
+      setTimerTick((tick) => tick + 1);
+      void syncNow();
+      return created.id;
+    },
+    [currentUser, syncNow],
+  );
+
   const saveSessionDetails = useCallback(
     async (
       id: string,
@@ -406,11 +484,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         title: string | null;
         notes: string | null;
         had_intimacy: boolean;
+        started_at?: string;
         ended_at: string;
       },
     ) => {
       await completeLocalSessionDetails(id, patch);
-      await syncNow();
+      setTimerTick((tick) => tick + 1);
+      void syncNow();
     },
     [syncNow],
   );
@@ -418,7 +498,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const deleteSession = useCallback(
     async (id: string) => {
       await softDeleteLocalSession(id);
-      await syncNow();
+      setTimerTick((tick) => tick + 1);
+      void syncNow();
     },
     [syncNow],
   );
@@ -479,16 +560,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
   }, [theme.background_color]);
 
-  const currentUser = useMemo(() => {
-    const email = (session?.user.email ?? '').toLowerCase();
-    return users.find((user) => user.email.toLowerCase() === email) ?? null;
-  }, [session, users]);
-
-  const partner = useMemo(
-    () => users.find((user) => user.id !== currentUser?.id) ?? null,
-    [users, currentUser],
-  );
-
   const value = useMemo<AppContextValue>(
     () => ({
       ready,
@@ -514,6 +585,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       completeOnboarding,
       updateSettings,
       updateUser,
+      createManualSession,
       saveSessionDetails,
       deleteSession,
       saveCategory,
@@ -542,6 +614,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       completeOnboarding,
       updateSettings,
       updateUser,
+      createManualSession,
       saveSessionDetails,
       deleteSession,
       saveCategory,

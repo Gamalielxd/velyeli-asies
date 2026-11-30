@@ -108,8 +108,12 @@ export default function TabsLayout() {
         name="dashboard"
         options={{
           title: 'Inicio',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="heart" color={color} size={size} />
+          tabBarIcon: ({ focused, size }) => (
+            <Ionicons
+              name="heart"
+              color={focused ? theme.primary_color : '#9CA3AF'}
+              size={size}
+            />
           ),
         }}
       />
@@ -117,8 +121,12 @@ export default function TabsLayout() {
         name="calendar"
         options={{
           title: 'Calendario',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="calendar" color={color} size={size} />
+          tabBarIcon: ({ focused, size }) => (
+            <Ionicons
+              name="calendar"
+              color={focused ? theme.primary_color : '#9CA3AF'}
+              size={size}
+            />
           ),
         }}
       />
@@ -126,8 +134,12 @@ export default function TabsLayout() {
         name="settings"
         options={{
           title: 'Ajustes',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="settings" color={color} size={size} />
+          tabBarIcon: ({ focused, size }) => (
+            <Ionicons
+              name="settings"
+              color={focused ? theme.primary_color : '#9CA3AF'}
+              size={size}
+            />
           ),
         }}
       />

@@ -243,6 +243,41 @@ export async function stopActiveLocalSession(): Promise<LocalSession | null> {
   return stopLocalSession(active.id);
 }
 
+export async function createManualLocalSession(input: {
+  created_by: string | null;
+  category_id: string | null;
+  title: string | null;
+  notes: string | null;
+  had_intimacy: boolean;
+  started_at: string;
+  ended_at: string;
+}): Promise<LocalSession> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  const id = Crypto.randomUUID();
+
+  await db.runAsync(
+    `insert into sessions (
+      id, category_id, title, started_at, ended_at, status, had_intimacy,
+      notes, created_by, created_at, updated_at, deleted_at, sync_status
+    ) values (?, ?, ?, ?, ?, 'COMPLETED', ?, ?, ?, ?, ?, null, 'PENDING_SYNC')`,
+    id,
+    input.category_id,
+    input.title,
+    input.started_at,
+    input.ended_at,
+    input.had_intimacy ? 1 : 0,
+    input.notes,
+    input.created_by,
+    now,
+    now,
+  );
+
+  const created = await getLocalSession(id);
+  if (!created) throw new Error('No se pudo guardar la salida local');
+  return created;
+}
+
 export async function completeLocalSessionDetails(
   id: string,
   patch: {
@@ -250,11 +285,31 @@ export async function completeLocalSessionDetails(
     title: string | null;
     notes: string | null;
     had_intimacy: boolean;
+    started_at?: string;
     ended_at: string;
   },
 ): Promise<void> {
   const db = await getDb();
   const now = new Date().toISOString();
+  if (patch.started_at) {
+    await db.runAsync(
+      `update sessions
+       set category_id = ?, title = ?, notes = ?, had_intimacy = ?,
+           started_at = ?, ended_at = ?, status = 'COMPLETED', updated_at = ?,
+           sync_status = 'PENDING_SYNC'
+       where id = ?`,
+      patch.category_id,
+      patch.title,
+      patch.notes,
+      patch.had_intimacy ? 1 : 0,
+      patch.started_at,
+      patch.ended_at,
+      now,
+      id,
+    );
+    return;
+  }
+
   await db.runAsync(
     `update sessions
      set category_id = ?, title = ?, notes = ?, had_intimacy = ?,
@@ -339,7 +394,7 @@ export async function loadPendingDetails(): Promise<LocalSession[]> {
 export async function pendingLocalSessions(): Promise<Session[]> {
   const db = await getDb();
   const rows = await db.getAllAsync<SessionRow>(
-    `select * from sessions where sync_status = 'PENDING_SYNC' and deleted_at is null`,
+    `select * from sessions where sync_status = 'PENDING_SYNC'`,
   );
   return rows.map(mapSession);
 }

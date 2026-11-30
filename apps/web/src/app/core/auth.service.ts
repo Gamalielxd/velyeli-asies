@@ -67,6 +67,12 @@ export class AuthService {
     return this.access;
   }
 
+  async exchangeCode(code: string): Promise<void> {
+    const { data, error } = await this.supabase.auth.exchangeCodeForSession(code);
+    if (error) throw error;
+    this.session.set(data.session ?? null);
+  }
+
   async accessToken(): Promise<string | null> {
     await this.ready;
     const current = this.session();

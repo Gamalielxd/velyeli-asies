@@ -53,6 +53,17 @@ export class AuthCallbackPage {
     await this.auth.ready;
 
     if (!this.auth.session()) {
+      const code = new URLSearchParams(window.location.search).get('code');
+      if (code) {
+        try {
+          await this.auth.exchangeCode(code);
+        } catch {
+          // Si Supabase ya intercambió el código automáticamente, verificamos sesión abajo.
+        }
+      }
+    }
+
+    if (!this.auth.session()) {
       await this.router.navigate(['/login'], { queryParams: { error: 'auth' } });
       return;
     }

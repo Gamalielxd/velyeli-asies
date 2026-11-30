@@ -115,7 +115,11 @@ import {
         </p>
       } @else {
         @if (media().length) {
-          <app-media-gallery [items]="media()" />
+          <app-media-gallery
+            [items]="media()"
+            [removable]="true"
+            (removed)="removeMedia($event)"
+          />
         } @else {
           <p class="muted">Todavía no hay fotos ni videos en esta salida.</p>
         }
@@ -303,6 +307,20 @@ export class SessionEditorPage {
     } finally {
       this.uploading.set(false);
       input.value = '';
+    }
+  }
+
+  async removeMedia(item: MediaItem): Promise<void> {
+    if (!confirm('¿Quitar este archivo de la salida? Seguirá guardado en Google Drive.')) {
+      return;
+    }
+    this.error.set(null);
+    try {
+      await this.mediaService.softDelete(item.id);
+      this.media.update((list) => list.filter((m) => m.id !== item.id));
+      this.message.set('Archivo quitado de la salida.');
+    } catch (err) {
+      this.error.set(err instanceof Error ? err.message : String(err));
     }
   }
 }

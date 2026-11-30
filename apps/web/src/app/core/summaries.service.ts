@@ -72,4 +72,22 @@ export class SummariesService {
     if (error) throw error;
     return (data ?? []) as MediaItem[];
   }
+
+  async sessionDatesForYear(year: number): Promise<string[]> {
+    const start = new Date(year, 0, 1);
+    const end = new Date(year + 1, 0, 1);
+    const { data, error } = await this.supabase
+      .from('sessions')
+      .select('started_at')
+      .is('deleted_at', null)
+      .not('ended_at', 'is', null)
+      .gte('started_at', start.toISOString())
+      .lt('started_at', end.toISOString())
+      .order('started_at', { ascending: true });
+
+    if (error) throw error;
+    return ((data ?? []) as Array<{ started_at: string }>).map(
+      (row) => row.started_at,
+    );
+  }
 }

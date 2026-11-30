@@ -1,0 +1,586 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { Page } from '../../components/Page';
+import { PrimaryButton } from '../../components/PrimaryButton';
+import { useApp } from '../../lib/app-context';
+import {
+  daysSince,
+  formatDuration,
+  formatHours,
+  formatTime,
+  nextImportantOccurrence,
+} from '../../lib/dates';
+import {
+  dayKeyOf,
+  getActiveLocalSession,
+  loadMonthLocal,
+  loadPendingDetails,
+  startLocalSession,
+  stopActiveLocalSession,
+} from '../../lib/db';
+import { getErrorMessage } from '../../lib/errors';
+import {
+  cancelTimerNotification,
+  showTimerNotification,
+} from '../../lib/notifications';
+import { getContrastTextColor } from '../../lib/theme';
+import type { LocalSession } from '../../lib/types';
+import { updateTimerWidget } from '../../widgets/VelyeliWidget';
+
+export default function DashboardScreen() {
+  const router = useRouter();
+  const {
+    settings,
+    users,
+    importantDates,
+    theme,
+    currentUser,
+    syncing,
+    syncError,
+    timerTick,
+    syncNow,
+  } = useApp();
+
+  const [active, setActive] = useState<LocalSession | null>(null);
+  const [pending, setPending] = useState<LocalSession[]>([]);
+  const [monthSessions, setMonthSessions] = useState<LocalSession[]>([]);
+  const [justStoppedId, setJustStoppedId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  const loadLocal = useCallback(async () => {
+    const today = new Date();
+    const [activeSession, pendingList, monthList] = await Promise.all([
+      getActiveLocalSession(),
+      loadPendingDetails(),
+      loadMonthLocal(today.getFullYear(), today.getMonth() + 1),
+    ]);
+    setActive(activeSession);
+    setPending(pendingList);
+    setMonthSessions(monthList);
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadLocal();
+    }, [loadLocal]),
+  );
+
+  useEffect(() => {
+    void loadLocal();
+  }, [loadLocal, timerTick, syncing]);
+
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const interval = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, [active]);
+
+  const elapsedSeconds = useMemo(() => {
+    if (!active) return 0;
+    return Math.max(
+      0,
+      Math.floor((now - new Date(active.started_at).getTime()) / 1000),
+    );
+  }, [active, now]);
+
+  const namesLabel = useMemo(() => {
+    if (!users.length) return '';
+    if (users.length === 1) return `, ${users[0].display_name}`;
+    return `, ${users[0].display_name} y ${users[1].display_name}`;
+  }, [users]);
+
+  const monthStats = useMemo(() => {
+    let hours = 0;
+    const days = new Set<string>();
+    for (const session of monthSessions) {
+      days.add(dayKeyOf(session));
+      if (session.ended_at) {
+        hours +=
+          (new Date(session.ended_at).getTime() -
+            new Date(session.started_at).getTime()) /
+          3_600_000;
+      }
+    }
+    return {
+      hours,
+      days: days.size,
+      sessions: monthSessions.length,
+    };
+  }, [monthSessions]);
+
+  const upcoming = useMemo(() => {
+    const list = importantDates
+      .map((item) => nextImportantOccurrence(item))
+      .filter((item): item is NonNullable<typeof item> => item !== null)
+      .sort((a, b) => a.days - b.days);
+    return list[0] ?? null;
+  }, [importantDates]);
+
+  const onPrimary = getContrastTextColor(theme.primary_color);
+  const onSurface = getContrastTextColor(theme.surface_color);
+  const onBackground = getContrastTextColor(theme.background_color);
+  const mutedColor = onSurface === '#FFFFFF' ? '#D1D5DB' : '#6B7280';
+
+  async function handleToggleTimer() {
+    setBusy(true);
+    setError(null);
+    setJustStoppedId(null);
+    try {
+      if (active) {
+        const stopped = await stopActiveLocalSession();
+        await cancelTimerNotification();
+        await updateTimerWidget();
+        setJustStoppedId(stopped?.id ?? null);
+      } else {
+        const started = await startLocalSession(currentUser?.id ?? null);
+        await showTimerNotification(started.started_at);
+        await updateTimerWidget();
+      }
+      await loadLocal();
+      void syncNow();
+    } catch (toggleError) {
+      setError(getErrorMessage(toggleError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Page contentStyle={{ gap: 18 }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+        }}
+      >
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text
+            style={{
+              fontSize: 12,
+              fontWeight: '700',
+              letterSpacing: 0.6,
+              textTransform: 'uppercase',
+              color: theme.primary_color,
+            }}
+          >
+            Nuestro espacio
+          </Text>
+          <Text
+            style={{
+              fontSize: 28,
+              fontWeight: '800',
+              color: onBackground,
+              letterSpacing: -0.5,
+            }}
+          >
+            Hola{namesLabel}
+          </Text>
+        </View>
+
+        <Pressable
+          onPress={() => void syncNow()}
+          disabled={syncing}
+          style={({ pressed }) => ({
+            backgroundColor: theme.surface_color,
+            borderRadius: 999,
+            paddingHorizontal: 14,
+            paddingVertical: 8,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            borderWidth: 1,
+            borderColor: '#E5E7EB',
+            opacity: syncing ? 0.6 : pressed ? 0.85 : 1,
+          })}
+        >
+          <Ionicons
+            name="sync"
+            size={15}
+            color={theme.primary_color}
+          />
+          <Text
+            style={{
+              fontSize: 12,
+              fontWeight: '700',
+              color: onSurface,
+            }}
+          >
+            {syncing ? 'Sincronizando…' : 'Sincronizar'}
+          </Text>
+        </Pressable>
+      </View>
+
+      <View
+        style={{
+          backgroundColor: theme.primary_color,
+          borderRadius: 24,
+          padding: 22,
+          gap: 14,
+        }}
+      >
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
+          <Text
+            style={{
+              color: onPrimary,
+              opacity: 0.9,
+              fontSize: 13,
+              fontWeight: '700',
+            }}
+          >
+            {active ? 'Tiempo juntos en curso' : 'Cronómetro de pareja'}
+          </Text>
+          {active ? (
+            <View
+              style={{
+                backgroundColor: 'rgba(255,255,255,0.22)',
+                paddingHorizontal: 10,
+                paddingVertical: 4,
+                borderRadius: 999,
+              }}
+            >
+              <Text
+                style={{
+                  color: onPrimary,
+                  fontSize: 12,
+                  fontWeight: '700',
+                }}
+              >
+                Inicio {formatTime(active.started_at)}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+
+        <Text
+          style={{
+            fontSize: 44,
+            fontWeight: '800',
+            color: onPrimary,
+            fontVariant: ['tabular-nums'],
+            letterSpacing: -1,
+          }}
+        >
+          {active ? formatDuration(elapsedSeconds) : '00:00:00'}
+        </Text>
+
+        <Text style={{ color: onPrimary, opacity: 0.9, fontSize: 14 }}>
+          {active
+            ? 'También puedes detenerlo desde la notificación o el widget.'
+            : 'Un toque inicia el contador incluso sin conexión a internet.'}
+        </Text>
+
+        <Pressable
+          onPress={() => void handleToggleTimer()}
+          disabled={busy}
+          style={({ pressed }) => ({
+            backgroundColor: '#FFFFFF',
+            borderRadius: 16,
+            paddingVertical: 14,
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexDirection: 'row',
+            gap: 8,
+            opacity: busy ? 0.65 : pressed ? 0.9 : 1,
+          })}
+        >
+          <Ionicons
+            name={active ? 'stop-circle' : 'play-circle'}
+            size={22}
+            color={theme.primary_color}
+          />
+          <Text
+            style={{
+              color: theme.primary_color,
+              fontSize: 16,
+              fontWeight: '800',
+            }}
+          >
+            {busy
+              ? 'Actualizando…'
+              : active
+                ? 'Detener cronómetro'
+                : 'Iniciar tiempo juntos'}
+          </Text>
+        </Pressable>
+      </View>
+
+      {error ? (
+        <View
+          style={{
+            backgroundColor: '#FEE2E2',
+            borderRadius: 14,
+            padding: 12,
+          }}
+        >
+          <Text style={{ color: '#991B1B', fontSize: 13 }}>{error}</Text>
+        </View>
+      ) : null}
+
+      {syncError && !error ? (
+        <View
+          style={{
+            backgroundColor: '#FEF3C7',
+            borderRadius: 14,
+            padding: 12,
+          }}
+        >
+          <Text style={{ color: '#92400E', fontSize: 13 }}>
+            Modo sin conexión / sync pendiente: {syncError}
+          </Text>
+        </View>
+      ) : null}
+
+      {justStoppedId ? (
+        <Pressable
+          onPress={() => router.push(`/session/${justStoppedId}`)}
+          style={{
+            backgroundColor: theme.surface_color,
+            borderRadius: 16,
+            padding: 16,
+            borderWidth: 1.5,
+            borderColor: theme.primary_color,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ fontWeight: '800', color: onSurface, fontSize: 15 }}>
+              Sesión guardada
+            </Text>
+            <Text style={{ color: mutedColor, fontSize: 13 }}>
+              Toca aquí para elegir categoría, título y notas.
+            </Text>
+          </View>
+          <Ionicons
+            name="chevron-forward"
+            size={20}
+            color={theme.primary_color}
+          />
+        </Pressable>
+      ) : null}
+
+      {pending.length > 0 ? (
+        <View
+          style={{
+            backgroundColor: theme.surface_color,
+            borderRadius: 18,
+            padding: 16,
+            gap: 10,
+            borderWidth: 1,
+            borderColor: '#FDE68A',
+          }}
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <Text style={{ fontWeight: '800', color: onSurface, fontSize: 15 }}>
+              Por completar ({pending.length})
+            </Text>
+            <Ionicons name="sparkles" size={16} color={theme.primary_color} />
+          </View>
+          {pending.slice(0, 3).map((item) => (
+            <Pressable
+              key={item.id}
+              onPress={() => router.push(`/session/${item.id}`)}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingVertical: 8,
+                borderTopWidth: 1,
+                borderTopColor: '#F3F4F6',
+              }}
+            >
+              <View style={{ gap: 2 }}>
+                <Text style={{ fontWeight: '700', color: onSurface }}>
+                  {item.title || item.category_name || 'Salida sin detalles'}
+                </Text>
+                <Text style={{ fontSize: 12, color: mutedColor }}>
+                  {dayKeyOf(item)} · {formatTime(item.started_at)}
+                  {item.ended_at ? ` – ${formatTime(item.ended_at)}` : ''}
+                </Text>
+              </View>
+              <Text
+                style={{
+                  color: theme.primary_color,
+                  fontWeight: '700',
+                  fontSize: 13,
+                }}
+              >
+                Completar ›
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+        <StatCard
+          label="Desde que nos conocimos"
+          value={String(daysSince(settings?.first_met_date ?? null))}
+          unit="días"
+          surface={theme.surface_color}
+          textColor={onSurface}
+          mutedColor={mutedColor}
+          accent={theme.primary_color}
+        />
+        <StatCard
+          label="Siendo novios"
+          value={String(daysSince(settings?.relationship_start_date ?? null))}
+          unit="días"
+          surface={theme.surface_color}
+          textColor={onSurface}
+          mutedColor={mutedColor}
+          accent={theme.primary_color}
+        />
+        <StatCard
+          label="Horas este mes"
+          value={formatHours(monthStats.hours)}
+          unit={`${monthStats.sessions} salidas`}
+          surface={theme.surface_color}
+          textColor={onSurface}
+          mutedColor={mutedColor}
+          accent={theme.primary_color}
+        />
+        <StatCard
+          label="Días juntos este mes"
+          value={String(monthStats.days)}
+          unit="días"
+          surface={theme.surface_color}
+          textColor={onSurface}
+          mutedColor={mutedColor}
+          accent={theme.primary_color}
+        />
+      </View>
+
+      <View
+        style={{
+          backgroundColor: theme.surface_color,
+          borderRadius: 18,
+          padding: 16,
+          gap: 10,
+        }}
+      >
+        <Text style={{ fontWeight: '800', color: onSurface, fontSize: 16 }}>
+          Próximo momento
+        </Text>
+        {upcoming ? (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+            }}
+          >
+            <View
+              style={{
+                width: 12,
+                height: 12,
+                borderRadius: 6,
+                backgroundColor: upcoming.color_hex,
+              }}
+            />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ fontWeight: '700', color: onSurface, fontSize: 15 }}>
+                {upcoming.title}
+              </Text>
+              <Text style={{ color: mutedColor, fontSize: 13 }}>
+                {upcoming.isToday ? '¡Es hoy!' : upcoming.label}
+              </Text>
+            </View>
+            <View
+              style={{
+                backgroundColor: upcoming.isToday
+                  ? theme.primary_color
+                  : theme.background_color,
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+                borderRadius: 999,
+              }}
+            >
+              <Text
+                style={{
+                  fontWeight: '800',
+                  fontSize: 13,
+                  color: upcoming.isToday ? onPrimary : theme.primary_color,
+                }}
+              >
+                {upcoming.isToday ? 'Hoy' : `${upcoming.days}d`}
+              </Text>
+            </View>
+          </View>
+        ) : (
+          <Text style={{ color: mutedColor, fontSize: 13 }}>
+            Aún no hay fechas importantes registradas.
+          </Text>
+        )}
+      </View>
+
+      <PrimaryButton
+        label="Registrar salida manual"
+        variant="outline"
+        onPress={() => router.push('/session/new')}
+      />
+    </Page>
+  );
+}
+
+function StatCard({
+  label,
+  value,
+  unit,
+  surface,
+  textColor,
+  mutedColor,
+  accent,
+}: {
+  label: string;
+  value: string;
+  unit: string;
+  surface: string;
+  textColor: string;
+  mutedColor: string;
+  accent: string;
+}) {
+  return (
+    <View
+      style={{
+        width: '48%',
+        flexGrow: 1,
+        backgroundColor: surface,
+        borderRadius: 18,
+        padding: 16,
+        gap: 4,
+      }}
+    >
+      <Text style={{ color: mutedColor, fontSize: 12, fontWeight: '600' }}>
+        {label}
+      </Text>
+      <Text style={{ color: accent, fontSize: 26, fontWeight: '800' }}>
+        {value}
+      </Text>
+      <Text style={{ color: textColor, opacity: 0.7, fontSize: 12 }}>
+        {unit}
+      </Text>
+    </View>
+  );
+}

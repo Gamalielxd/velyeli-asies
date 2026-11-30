@@ -81,10 +81,39 @@ export class DotsCalendar {
       sessionsByDay.set(key, bucket);
     }
 
+    const first = new Date(year, month - 1, 1);
+    const last = new Date(year, month, 0);
     const eventKeys = new Set<string>();
     for (const date of dates) {
       if (date.date_type === 'ONE_TIME') {
         eventKeys.add(date.event_date.slice(0, 10));
+      } else if (date.date_type === 'RECURRING_REMINDER') {
+        if (date.recurrence_day_of_month) {
+          const clamped = Math.min(date.recurrence_day_of_month, last.getDate());
+          eventKeys.add(dateKey(new Date(year, month - 1, clamped)));
+        } else if (date.recurrence_interval_days) {
+          const step = date.recurrence_interval_days;
+          const base = date.last_completed_at
+            ? new Date(date.last_completed_at)
+            : parseDateKey(date.event_date.slice(0, 10));
+          const cursor = new Date(
+            base.getFullYear(),
+            base.getMonth(),
+            base.getDate(),
+          );
+          if (cursor < first) {
+            const diffDays = Math.floor(
+              (Date.UTC(first.getFullYear(), first.getMonth(), first.getDate()) -
+                Date.UTC(cursor.getFullYear(), cursor.getMonth(), cursor.getDate())) /
+                86_400_000,
+            );
+            cursor.setDate(cursor.getDate() + Math.ceil(diffDays / step) * step);
+          }
+          while (cursor <= last) {
+            if (cursor >= first) eventKeys.add(dateKey(cursor));
+            cursor.setDate(cursor.getDate() + step);
+          }
+        }
       } else {
         const parsed = parseDateKey(date.event_date.slice(0, 10));
         const occurrence = new Date(year, parsed.getMonth(), parsed.getDate());
@@ -92,8 +121,6 @@ export class DotsCalendar {
       }
     }
 
-    const first = new Date(year, month - 1, 1);
-    const last = new Date(year, month, 0);
     const mondayOffset = (first.getDay() + 6) % 7;
     const totalCells = Math.ceil((mondayOffset + last.getDate()) / 7) * 7;
     const todayKey = dateKey(new Date());

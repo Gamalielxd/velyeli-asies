@@ -5,6 +5,7 @@ import { SettingsService } from '../../core/settings.service';
 import { AuthService } from '../../core/auth.service';
 import { CategoriesService } from '../../core/categories.service';
 import { ThemesService } from '../../core/themes.service';
+import { SupabaseService } from '../../core/supabase.service';
 import { environment } from '../../../environments/environment';
 
 interface PersonForm {
@@ -143,6 +144,31 @@ interface PersonForm {
     </section>
 
     <section class="card">
+      <h2>Respaldo y portabilidad</h2>
+      <p class="muted">
+        Exporta todos los registros de la base de datos en formato JSON o súbelos directo a Google Drive.
+      </p>
+      <div class="mode-row">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          [disabled]="backingUp()"
+          (click)="exportBackup(false)"
+        >
+          {{ backingUp() ? 'Exportando…' : 'Descargar JSON' }}
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          [disabled]="backingUp()"
+          (click)="exportBackup(true)"
+        >
+          {{ backingUp() ? 'Subiendo…' : 'Respaldar en Drive' }}
+        </button>
+      </div>
+    </section>
+
+    <section class="card">
       <h2>Cuenta</h2>
       <p class="muted">{{ auth.userEmail() }}</p>
       <p class="muted">
@@ -164,9 +190,11 @@ export class SettingsPage {
   readonly categories = inject(CategoriesService);
   readonly themes = inject(ThemesService);
   readonly environment = environment;
+  private readonly supabase = inject(SupabaseService).client;
   private readonly router = inject(Router);
 
   readonly saving = signal(false);
+  readonly backingUp = signal(false);
   readonly error = signal<string | null>(null);
   readonly message = signal<string | null>(null);
 
@@ -279,6 +307,104 @@ export class SettingsPage {
       await this.categories.softDelete(id);
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async exportBackup(uploadToDrive: boolean): Promise<void> {
+    this.error.set(null);
+    this.message.set(null);
+    this.backingUp.set(true);
+    try {
+      const [
+        usersRes,
+        settingsRes,
+        categoriesRes,
+        sessionsRes,
+        mediaRes,
+        datesRes,
+        themesRes,
+        monthlyRes,
+      ] = await Promise.all([
+        this.supabase.from('allowed_users').select('*'),
+        this.supabase.from('app_settings').select('*'),
+        this.supabase.from('categories').select('*'),
+        this.supabase.from('sessions').select('*'),
+        this.supabase.from('media_items').select('*'),
+        this.supabase.from('important_dates').select('*'),
+        this.supabase.from('themes').select('*'),
+        this.supabase.from('monthly_themes').select('*'),
+      ]);
+
+      const firstError =
+        usersRes.error ||
+        settingsRes.error ||
+        categoriesRes.error ||
+        sessionsRes.error ||
+        mediaRes.error ||
+        datesRes.error ||
+        themesRes.error ||
+        monthlyRes.error;
+      if (firstError) throw firstError;
+
+      const exportedAt = new Date().toISOString();
+      const payload = {
+        app: 'velyeli',
+        exported_at: exportedAt,
+        data: {
+          allowed_users: usersRes.data ?? [],
+          app_settings: settingsRes.data ?? [],
+          categories: categoriesRes.data ?? [],
+          sessions: sessionsRes.data ?? [],
+          media_items: mediaRes.data ?? [],
+          important_dates: datesRes.data ?? [],
+          themes: themesRes.data ?? [],
+          monthly_themes: monthlyRes.data ?? [],
+        },
+      };
+
+      const json = JSON.stringify(payload, null, 2);
+      const stamp = exportedAt.slice(0, 10);
+      const fileName = `velyeli-backup-${stamp}.json`;
+      const blob = new Blob([json], { type: 'application/json' });
+
+      if (uploadToDrive) {
+        const { data, error } = await this.supabase.functions.invoke(
+          'drive-upload-url',
+          {
+            body: {
+              fileName,
+              mimeType: 'application/json',
+              fileSize: blob.size,
+            },
+          },
+        );
+        if (error) throw error;
+        const uploadUrl = (data as { uploadUrl?: string } | null)?.uploadUrl;
+        if (!uploadUrl) {
+          throw new Error('No se pudo obtener la URL de subida a Google Drive.');
+        }
+        const uploadRes = await fetch(uploadUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: blob,
+        });
+        if (!uploadRes.ok) {
+          throw new Error('Falló la subida del respaldo a Google Drive.');
+        }
+        this.message.set(`Respaldo «${fileName}» guardado en Google Drive.`);
+      } else {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        link.click();
+        URL.revokeObjectURL(url);
+        this.message.set(`Respaldo «${fileName}» descargado.`);
+      }
+    } catch (err) {
+      this.error.set(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.backingUp.set(false);
     }
   }
 

@@ -1,4 +1,4 @@
-import { Component, effect, inject, input, signal } from '@angular/core';
+import { Component, effect, inject, input, output, signal } from '@angular/core';
 import { MediaItem } from '../../core/models';
 import { MediaService } from '../../core/media.service';
 
@@ -8,18 +8,30 @@ import { MediaService } from '../../core/media.service';
     @if (items().length) {
       <div class="gallery">
         @for (item of items(); track item.id) {
-          <button type="button" class="thumb" (click)="open(item)">
-            @if (urls().get(item.id); as url) {
-              @if (item.media_type === 'IMAGE') {
-                <img [src]="url" [alt]="'Recuerdo'" loading="lazy" />
+          <div class="thumb-wrap">
+            <button type="button" class="thumb" (click)="open(item)">
+              @if (urls().get(item.id); as url) {
+                @if (item.media_type === 'IMAGE') {
+                  <img [src]="url" [alt]="'Recuerdo'" loading="lazy" />
+                } @else {
+                  <video [src]="url" muted playsinline preload="metadata"></video>
+                  <span class="play">▶</span>
+                }
               } @else {
-                <video [src]="url" muted playsinline preload="metadata"></video>
-                <span class="play">▶</span>
+                <span class="loading">…</span>
               }
-            } @else {
-              <span class="loading">…</span>
+            </button>
+            @if (removable()) {
+              <button
+                type="button"
+                class="remove-btn"
+                aria-label="Eliminar archivo"
+                (click)="onRemove(item, $event)"
+              >
+                ×
+              </button>
             }
-          </button>
+          </div>
         }
       </div>
     }
@@ -28,12 +40,25 @@ import { MediaService } from '../../core/media.service';
       <div class="viewer" (click)="selected.set(null)">
         @if (urls().get(item.id); as url) {
           @if (item.media_type === 'IMAGE') {
-            <img [src]="url" alt="Recuerdo" />
+            <img [src]="url" alt="Recuerdo" (click)="$event.stopPropagation()" />
           } @else {
-            <video [src]="url" controls autoplay playsinline></video>
+            <video
+              [src]="url"
+              controls
+              autoplay
+              playsinline
+              (click)="$event.stopPropagation()"
+            ></video>
           }
         }
-        <button type="button" class="close" aria-label="Cerrar">×</button>
+        <button
+          type="button"
+          class="close"
+          aria-label="Cerrar"
+          (click)="selected.set(null)"
+        >
+          ×
+        </button>
       </div>
     }
   `,
@@ -43,6 +68,8 @@ export class MediaGallery {
   private readonly media = inject(MediaService);
 
   readonly items = input<MediaItem[]>([]);
+  readonly removable = input(false);
+  readonly removed = output<MediaItem>();
   readonly urls = signal(new Map<string, string>());
   readonly selected = signal<MediaItem | null>(null);
 
@@ -64,5 +91,10 @@ export class MediaGallery {
 
   open(item: MediaItem): void {
     this.selected.set(item);
+  }
+
+  onRemove(item: MediaItem, event: Event): void {
+    event.stopPropagation();
+    this.removed.emit(item);
   }
 }

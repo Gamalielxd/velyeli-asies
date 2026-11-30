@@ -52,5 +52,12 @@
     "web": "expo start --web",
     "lint": "expo lint"
   },
+  "expo": {
+    "doctor": {
+      "reactNativeDirectoryCheck": {
+        "exclude": ["@notifee/react-native"]
+      }
+    }
+  },
   "private": true
 }

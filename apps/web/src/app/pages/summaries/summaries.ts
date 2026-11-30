@@ -8,8 +8,10 @@ import {
   YearlySummary,
 } from '../../core/models';
 import {
+  dateKey,
   formatHours,
   monthName,
+  parseDateKey,
 } from '../../core/date.utils';
 
 interface CategoryBar {
@@ -111,6 +113,10 @@ interface CategoryBar {
           <span>Momentos especiales</span>
           <strong>{{ yearSummary()?.special_moments_count ?? 0 }}</strong>
         </article>
+        <article class="metric">
+          <span>Racha máxima</span>
+          <strong>{{ longestStreak() }} d</strong>
+        </article>
       </section>
 
       @if (recordMonth(); as record) {
@@ -164,6 +170,7 @@ export class SummariesPage {
   readonly yearlyData = signal<YearlySummary[]>([]);
   readonly categoryRows = signal<CategorySummary[]>([]);
   readonly collage = signal<MediaItem[]>([]);
+  readonly longestStreak = signal(0);
   readonly error = signal<string | null>(null);
 
   readonly months = Array.from({ length: 12 }, (_, i) => i + 1);
@@ -191,7 +198,10 @@ export class SummariesPage {
   readonly monthlyAverage = computed(() => {
     const summary = this.yearSummary();
     if (!summary) return 0;
-    return summary.total_hours / 12;
+    const now = new Date();
+    const divisor =
+      this.year() === now.getFullYear() ? Math.max(1, now.getMonth() + 1) : 12;
+    return Number(summary.total_hours) / divisor;
   });
 
   readonly recordMonth = computed(() => {
@@ -267,12 +277,14 @@ export class SummariesPage {
       } else {
         const start = new Date(this.year(), 0, 1);
         const end = new Date(this.year() + 1, 0, 1);
-        const [categories, media] = await Promise.all([
+        const [categories, media, sessionDates] = await Promise.all([
           this.service.categoriesByYear(this.year()),
           this.service.mediaForRange(start, end),
+          this.service.sessionDatesForYear(this.year()),
         ]);
         this.categoryRows.set(categories);
         this.collage.set(media);
+        this.longestStreak.set(this.computeLongestStreak(sessionDates));
       }
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : String(err));
@@ -298,5 +310,31 @@ export class SummariesPage {
   barWidth(hours: number): number {
     const max = Math.max(...this.categoryBars().map((b) => b.hours), 1);
     return Math.max(6, Math.round((hours / max) * 100));
+  }
+
+  private computeLongestStreak(isoTimestamps: string[]): number {
+    const uniqueKeys = Array.from(
+      new Set(isoTimestamps.map((iso) => dateKey(new Date(iso)))),
+    ).sort();
+    if (!uniqueKeys.length) return 0;
+
+    let best = 1;
+    let current = 1;
+    for (let i = 1; i < uniqueKeys.length; i++) {
+      const prev = parseDateKey(uniqueKeys[i - 1]);
+      const curr = parseDateKey(uniqueKeys[i]);
+      const diff = Math.round(
+        (Date.UTC(curr.getFullYear(), curr.getMonth(), curr.getDate()) -
+          Date.UTC(prev.getFullYear(), prev.getMonth(), prev.getDate())) /
+          86_400_000,
+      );
+      if (diff === 1) {
+        current += 1;
+        if (current > best) best = current;
+      } else {
+        current = 1;
+      }
+    }
+    return best;
   }
 }
