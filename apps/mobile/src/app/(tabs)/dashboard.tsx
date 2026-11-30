@@ -38,6 +38,7 @@ export default function DashboardScreen() {
     importantDates,
     theme,
     currentUser,
+    partner,
     syncing,
     syncError,
     timerTick,
@@ -89,11 +90,24 @@ export default function DashboardScreen() {
     );
   }, [active, now]);
 
-  const namesLabel = useMemo(() => {
-    if (!users.length) return '';
-    if (users.length === 1) return `, ${users[0].display_name}`;
-    return `, ${users[0].display_name} y ${users[1].display_name}`;
-  }, [users]);
+  const greetingLabel = useMemo(() => {
+    if (!currentUser) return 'Bienvenidos';
+    const lower = currentUser.display_name.trim().toLowerCase();
+    if (lower.includes('vely') || lower.includes('eli')) {
+      return `Bienvenida, ${currentUser.display_name}`;
+    }
+    if (lower.includes('gama')) {
+      return `Bienvenido, ${currentUser.display_name}`;
+    }
+    return `Hola, ${currentUser.display_name}`;
+  }, [currentUser]);
+
+  const activeStartedBy = useMemo(() => {
+    if (!active?.created_by) return null;
+    return (
+      users.find((u) => u.id === active.created_by)?.display_name ?? null
+    );
+  }, [active, users]);
 
   const monthStats = useMemo(() => {
     let hours = 0;
@@ -171,7 +185,9 @@ export default function DashboardScreen() {
               color: theme.primary_color,
             }}
           >
-            Nuestro espacio
+            {currentUser
+              ? `Sesión de ${currentUser.display_name}`
+              : 'Nuestro espacio'}
           </Text>
           <Text
             style={{
@@ -181,8 +197,13 @@ export default function DashboardScreen() {
               letterSpacing: -0.5,
             }}
           >
-            Hola{namesLabel}
+            {greetingLabel}
           </Text>
+          {partner ? (
+            <Text style={{ fontSize: 12, color: mutedColor }}>
+              Espacio compartido con {partner.display_name}
+            </Text>
+          ) : null}
         </View>
 
         <Pressable
@@ -268,7 +289,9 @@ export default function DashboardScreen() {
                   fontWeight: '700',
                 }}
               >
-                Inicio {formatTime(active.started_at)}
+                {activeStartedBy
+                  ? `Por ${activeStartedBy} · ${formatTime(active.started_at)}`
+                  : `Inicio ${formatTime(active.started_at)}`}
               </Text>
             </View>
           ) : null}

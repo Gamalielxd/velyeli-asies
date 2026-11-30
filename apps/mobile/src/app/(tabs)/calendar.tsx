@@ -29,7 +29,8 @@ interface CalendarCell {
 
 export default function CalendarScreen() {
   const router = useRouter();
-  const { categories, importantDates, theme, syncing, timerTick } = useApp();
+  const { categories, importantDates, users, theme, syncing, timerTick } =
+    useApp();
 
   const today = useMemo(() => new Date(), []);
   const [year, setYear] = useState(today.getFullYear());
@@ -512,6 +513,33 @@ export default function CalendarScreen() {
                   </Text>
 
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    {session.created_by ? (
+                      (() => {
+                        const author = users.find(
+                          (u) => u.id === session.created_by,
+                        )?.display_name;
+                        return author ? (
+                          <View
+                            style={{
+                              backgroundColor: theme.background_color,
+                              paddingHorizontal: 8,
+                              paddingVertical: 3,
+                              borderRadius: 999,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 11,
+                                fontWeight: '700',
+                                color: theme.primary_color,
+                              }}
+                            >
+                              Por {author}
+                            </Text>
+                          </View>
+                        ) : null;
+                      })()
+                    ) : null}
                     {session.had_intimacy ? (
                       <View
                         style={{

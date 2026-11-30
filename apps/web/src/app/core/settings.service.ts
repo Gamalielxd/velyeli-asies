@@ -20,6 +20,24 @@ export class SettingsService {
     return this.users().find((u) => u.id !== current?.id) ?? null;
   });
 
+  userNameById(id: string | null | undefined): string | null {
+    if (!id) return null;
+    return this.users().find((u) => u.id === id)?.display_name ?? null;
+  }
+
+  welcomeTitle(): string {
+    const me = this.currentUser();
+    if (!me) return 'Bienvenidos';
+    const lower = me.display_name.trim().toLowerCase();
+    if (lower.includes('vely') || lower.includes('eli')) {
+      return `Bienvenida, ${me.display_name}`;
+    }
+    if (lower.includes('gama')) {
+      return `Bienvenido, ${me.display_name}`;
+    }
+    return `Hola, ${me.display_name}`;
+  }
+
   private loading: Promise<void> | null = null;
 
   async ensureLoaded(force = false): Promise<void> {

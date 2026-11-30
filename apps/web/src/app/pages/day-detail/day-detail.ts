@@ -2,6 +2,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { MediaGallery } from '../../components/media-gallery/media-gallery';
 import { SessionsService } from '../../core/sessions.service';
+import { SettingsService } from '../../core/settings.service';
 import { MediaService } from '../../core/media.service';
 import { MediaItem, Session } from '../../core/models';
 import {
@@ -61,6 +62,9 @@ import {
 
               <div class="tags">
                 <span class="chip">{{ session.categories?.name ?? 'Sin categoría' }}</span>
+                @if (authorOf(session); as author) {
+                  <span class="chip">Por {{ author }}</span>
+                }
                 @if (session.had_intimacy) {
                   <span class="chip">Amorcito</span>
                 }
@@ -101,6 +105,7 @@ export class DayDetailPage {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly sessionsService = inject(SessionsService);
+  private readonly settings = inject(SettingsService);
   private readonly media = inject(MediaService);
 
   readonly key = signal(
@@ -151,6 +156,10 @@ export class DayDetailPage {
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : String(err));
     }
+  }
+
+  authorOf(session: Session): string | null {
+    return this.settings.userNameById(session.created_by);
   }
 
   mediaFor(sessionId: string): MediaItem[] {

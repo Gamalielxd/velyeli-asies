@@ -26,13 +26,16 @@ interface UpcomingEvent {
   imports: [RouterLink, TimerCard],
   template: `
     <section class="hero">
-      <p class="eyebrow">Nuestro espacio</p>
-      <h1>Hola{{ names() }}</h1>
-      <p class="sub">Cada momento juntos cuenta.</p>
+      <p class="eyebrow">
+        {{ currentUser() ? 'Sesión de ' + currentUser()!.display_name : 'Nuestro espacio' }}
+      </p>
+      <h1>{{ greeting() }}</h1>
+      <p class="sub">{{ subtitle() }}</p>
     </section>
 
     <app-timer-card
       [active]="active()"
+      [startedBy]="activeStartedBy()"
       [elapsed]="elapsed()"
       [busy]="busy()"
       [error]="error()"
@@ -137,12 +140,18 @@ export class DashboardPage implements OnDestroy {
 
   readonly formatHours = formatHours;
 
-  readonly names = computed(() => {
-    const users = this.settings.users();
-    if (!users.length) return '';
-    if (users.length === 1) return `, ${users[0].display_name}`;
-    return `, ${users[0].display_name} y ${users[1].display_name}`;
+  readonly currentUser = this.settings.currentUser;
+  readonly greeting = computed(() => this.settings.welcomeTitle());
+  readonly subtitle = computed(() => {
+    const partner = this.settings.partner();
+    if (partner) {
+      return `Espacio compartido con ${partner.display_name} · Cada momento juntos cuenta.`;
+    }
+    return 'Cada momento juntos cuenta.';
   });
+  readonly activeStartedBy = computed(() =>
+    this.settings.userNameById(this.active()?.created_by),
+  );
 
   readonly stats = computed(() => {
     const settings = this.settings.settings();

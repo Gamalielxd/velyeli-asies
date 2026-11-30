@@ -408,4 +408,14 @@ describe('DB persistence flows (tiempos, fechas, personalización y Drive)', () 
 
     fetchSpy.mockRestore();
   });
+
+  it('resolves personalized welcome greeting and session author names dynamically', async () => {
+    const settings = TestBed.inject(SettingsService);
+    await settings.ensureLoaded(true);
+
+    expect(settings.welcomeTitle()).toBe('Bienvenido, Gama');
+    expect(settings.userNameById('user-1')).toBe('Gama');
+    expect(settings.userNameById('user-2')).toBe('Vely');
+    expect(settings.userNameById(null)).toBeNull();
+  });
 });

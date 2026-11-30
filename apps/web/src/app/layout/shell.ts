@@ -19,7 +19,7 @@ import { ImportantDatesService } from '../core/important-dates.service';
         </a>
         <div class="who">
           @if (settings.currentUser(); as me) {
-            <span class="name">{{ me.display_name }}</span>
+            <span class="name">Sesión: {{ me.display_name }}</span>
           }
           <button type="button" class="link" (click)="signOut()">Salir</button>
         </div>

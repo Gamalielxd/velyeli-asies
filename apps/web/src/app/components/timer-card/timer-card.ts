@@ -20,8 +20,11 @@ import { formatDuration, formatTime } from '../../core/date.utils';
       <p class="timer-value">{{ formatDuration(elapsed()) }}</p>
       @if (active(); as session) {
         <p class="timer-meta">
-          Inició a las {{ formatTime(session.started_at) }} · cualquiera
-          puede detenerlo
+          Inició a las {{ formatTime(session.started_at) }}
+          @if (startedBy()) {
+            · por {{ startedBy() }}
+          }
+          · cualquiera puede detenerlo
         </p>
       }
       <button
@@ -43,6 +46,7 @@ import { formatDuration, formatTime } from '../../core/date.utils';
 })
 export class TimerCard {
   readonly active = input<Session | null>(null);
+  readonly startedBy = input<string | null>(null);
   readonly elapsed = input(0);
   readonly busy = input(false);
   readonly error = input<string | null>(null);

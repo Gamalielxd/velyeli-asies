@@ -1,6 +1,7 @@
 import { Component, effect, inject, input, output, signal } from '@angular/core';
 import { MediaItem } from '../../core/models';
 import { MediaService } from '../../core/media.service';
+import { SettingsService } from '../../core/settings.service';
 
 @Component({
   selector: 'app-media-gallery',
@@ -51,6 +52,11 @@ import { MediaService } from '../../core/media.service';
             ></video>
           }
         }
+        @if (uploaderOf(item); as uploader) {
+          <p class="viewer-meta" (click)="$event.stopPropagation()">
+            Subido por {{ uploader }}
+          </p>
+        }
         <button
           type="button"
           class="close"
@@ -66,6 +72,7 @@ import { MediaService } from '../../core/media.service';
 })
 export class MediaGallery {
   private readonly media = inject(MediaService);
+  private readonly settings = inject(SettingsService);
 
   readonly items = input<MediaItem[]>([]);
   readonly removable = input(false);
@@ -96,5 +103,9 @@ export class MediaGallery {
   onRemove(item: MediaItem, event: Event): void {
     event.stopPropagation();
     this.removed.emit(item);
+  }
+
+  uploaderOf(item: MediaItem): string | null {
+    return this.settings.userNameById(item.uploaded_by);
   }
 }
