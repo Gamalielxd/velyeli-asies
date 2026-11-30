@@ -1,7 +1,7 @@
 export const environment = {
   production: true,
   supabaseUrl: 'https://knitflixizqzlerrctpn.supabase.co',
-  supabaseAnonKey: 'replace-with-your-supabase-anon-key',
+  supabaseAnonKey: 'sb_publishable_GfGg38EZwUX2-v4E8ITINQ_Ajtr1BgK',
   get isSupabaseConfigured(): boolean {
     return (
       !this.supabaseUrl.includes('placeholder') &&
