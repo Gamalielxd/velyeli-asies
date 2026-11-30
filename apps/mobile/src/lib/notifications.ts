@@ -1,12 +1,15 @@
 import Constants from 'expo-constants';
+import { NativeModules } from 'react-native';
 
 const NOTIFICATION_ID = 'velyeli-timer';
 const CHANNEL_ID = 'velyeli-timer';
 
-export const isExpoGo = Constants.executionEnvironment === 'storeClient';
+export const isExpoGo =
+  Constants.executionEnvironment === 'storeClient' ||
+  Constants.appOwnership === 'expo';
 
 function loadNotifee(): typeof import('@notifee/react-native').default | null {
-  if (isExpoGo) return null;
+  if (isExpoGo || !NativeModules?.NotifeeApiModule) return null;
   try {
     return require('@notifee/react-native').default;
   } catch {
