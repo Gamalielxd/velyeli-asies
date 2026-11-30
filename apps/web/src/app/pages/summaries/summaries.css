@@ -137,6 +137,8 @@
   display: block;
   height: 100%;
   border-radius: 999px;
+  transform-origin: left center;
+  animation: barGrow 0.65s var(--ease-spring) both;
 }
 
 .bar-value {

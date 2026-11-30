@@ -1,5 +1,6 @@
 .hero {
-  padding: 10px 4px 18px;
+  padding: 12px 4px 18px;
+  animation: fadeUp 0.4s var(--ease-spring) both;
 }
 
 .eyebrow {
@@ -7,20 +8,21 @@
   text-transform: uppercase;
   letter-spacing: 0.14em;
   font-size: 0.7rem;
-  font-weight: 700;
+  font-weight: 800;
   color: var(--color-primary);
 }
 
 h1 {
   margin: 0;
-  font-size: clamp(1.5rem, 5vw, 2rem);
-  letter-spacing: -0.02em;
+  font-size: clamp(1.65rem, 5.2vw, 2.25rem);
+  letter-spacing: -0.025em;
+  line-height: 1.15;
 }
 
 .sub {
   margin: 4px 0 0;
-  opacity: 0.65;
-  font-size: 0.9rem;
+  opacity: 0.68;
+  font-size: 0.92rem;
 }
 
 .banner {
@@ -30,16 +32,20 @@ h1 {
   justify-content: space-between;
   gap: 8px;
   margin-top: 14px;
-  padding: 12px 16px;
-  border-radius: 14px;
-  background: var(--color-primary);
+  padding: 13px 16px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, var(--color-primary), var(--color-accent));
   color: var(--color-on-primary);
   font-size: 0.88rem;
+  box-shadow: 0 12px 24px -10px color-mix(in srgb, var(--color-primary) 55%, transparent);
+  animation: scaleIn 0.35s var(--ease-spring) both;
 }
 
 .banner.soft {
   background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface));
   color: var(--color-on-surface);
+  border: 1px solid color-mix(in srgb, var(--color-primary) 24%, transparent);
+  box-shadow: none;
 }
 
 .banner a {
@@ -51,36 +57,54 @@ h1 {
 .stats {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
   margin-top: 16px;
 }
 
 .stat {
-  background: var(--color-surface);
+  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border-subtle);
   color: var(--color-on-surface);
-  border-radius: 18px;
-  padding: 16px;
+  border-radius: 20px;
+  padding: 18px 16px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+  gap: 3px;
+  box-shadow: var(--shadow);
+  animation: fadeUp 0.5s var(--ease-spring) both;
+  transition: transform 0.25s var(--ease-spring), box-shadow 0.25s var(--ease-spring);
+}
+
+.stat:nth-child(1) { animation-delay: 0.04s; }
+.stat:nth-child(2) { animation-delay: 0.09s; }
+.stat:nth-child(3) { animation-delay: 0.14s; }
+.stat:nth-child(4) { animation-delay: 0.19s; }
+
+.stat:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-lift);
 }
 
 .stat-label {
-  font-size: 0.72rem;
+  font-size: 0.7rem;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  opacity: 0.6;
+  opacity: 0.62;
 }
 
 .stat strong {
-  font-size: 1.5rem;
-  letter-spacing: -0.02em;
+  font-size: 1.65rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--color-primary);
 }
 
 .stat-unit {
-  font-size: 0.75rem;
-  opacity: 0.6;
+  font-size: 0.76rem;
+  opacity: 0.62;
 }
 
 .split {
@@ -90,11 +114,16 @@ h1 {
 }
 
 .panel {
-  background: var(--color-surface);
+  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border-subtle);
   color: var(--color-on-surface);
-  border-radius: 18px;
+  border-radius: 20px;
   padding: 18px;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+  box-shadow: var(--shadow);
+  animation: fadeUp 0.55s var(--ease-spring) both;
+  animation-delay: 0.2s;
 }
 
 .panel header {
@@ -171,16 +200,27 @@ h1 {
 .action {
   text-decoration: none;
   color: inherit;
-  background: color-mix(in srgb, var(--color-primary) 7%, transparent);
-  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-primary) 14%, transparent);
+  border-radius: 14px;
   padding: 14px 10px;
   font-size: 0.84rem;
-  font-weight: 600;
+  font-weight: 700;
   text-align: center;
+  transition:
+    transform 0.2s var(--ease-spring),
+    background-color 0.2s ease,
+    border-color 0.2s ease;
 }
 
 .action:hover {
-  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+  background: color-mix(in srgb, var(--color-primary) 16%, transparent);
+  border-color: color-mix(in srgb, var(--color-primary) 32%, transparent);
+  transform: translateY(-2px);
+}
+
+.action:active {
+  transform: scale(0.97);
 }
 
 @media (min-width: 720px) {

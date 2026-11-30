@@ -46,7 +46,11 @@ export async function syncAll(): Promise<SyncResult> {
         .select('*')
         .is('deleted_at', null)
         .order('sort_order'),
-      supabase.from('themes').select('*').order('created_at'),
+      supabase
+        .from('themes')
+        .select('*')
+        .is('deleted_at', null)
+        .order('created_at'),
       supabase.from('monthly_themes').select('*').order('month_number'),
       supabase
         .from('important_dates')

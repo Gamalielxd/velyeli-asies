@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { FadeSlide, LivePulseDot, ScalePressable } from '../../components/Motion';
 import { Page } from '../../components/Page';
 import { PrimaryButton } from '../../components/PrimaryButton';
 import { useApp } from '../../lib/app-context';
@@ -217,12 +218,18 @@ export default function DashboardScreen() {
         </Pressable>
       </View>
 
+      <FadeSlide delay={50}>
       <View
         style={{
           backgroundColor: theme.primary_color,
-          borderRadius: 24,
+          borderRadius: 26,
           padding: 22,
           gap: 14,
+          shadowColor: theme.primary_color,
+          shadowOpacity: 0.32,
+          shadowRadius: 18,
+          shadowOffset: { width: 0, height: 10 },
+          elevation: 8,
         }}
       >
         <View
@@ -232,16 +239,19 @@ export default function DashboardScreen() {
             justifyContent: 'space-between',
           }}
         >
-          <Text
-            style={{
-              color: onPrimary,
-              opacity: 0.9,
-              fontSize: 13,
-              fontWeight: '700',
-            }}
-          >
-            {active ? 'Tiempo juntos en curso' : 'Cronómetro de pareja'}
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            {active ? <LivePulseDot color={onPrimary} /> : null}
+            <Text
+              style={{
+                color: onPrimary,
+                opacity: 0.92,
+                fontSize: 13,
+                fontWeight: '700',
+              }}
+            >
+              {active ? 'Tiempo juntos en vivo' : 'Cronómetro de pareja'}
+            </Text>
+          </View>
           {active ? (
             <View
               style={{
@@ -282,19 +292,25 @@ export default function DashboardScreen() {
             : 'Un toque inicia el contador incluso sin conexión a internet.'}
         </Text>
 
-        <Pressable
+        <ScalePressable
           onPress={() => void handleToggleTimer()}
           disabled={busy}
-          style={({ pressed }) => ({
+          scaleTo={0.96}
+          style={{
             backgroundColor: '#FFFFFF',
             borderRadius: 16,
-            paddingVertical: 14,
+            paddingVertical: 15,
             alignItems: 'center',
             justifyContent: 'center',
             flexDirection: 'row',
             gap: 8,
-            opacity: busy ? 0.65 : pressed ? 0.9 : 1,
-          })}
+            opacity: busy ? 0.65 : 1,
+            shadowColor: '#0F172A',
+            shadowOpacity: 0.14,
+            shadowRadius: 10,
+            shadowOffset: { width: 0, height: 4 },
+            elevation: 3,
+          }}
         >
           <Ionicons
             name={active ? 'stop-circle' : 'play-circle'}
@@ -314,8 +330,9 @@ export default function DashboardScreen() {
                 ? 'Detener cronómetro'
                 : 'Iniciar tiempo juntos'}
           </Text>
-        </Pressable>
+        </ScalePressable>
       </View>
+      </FadeSlide>
 
       {error ? (
         <View
@@ -562,14 +579,22 @@ function StatCard({
   accent: string;
 }) {
   return (
-    <View
+    <FadeSlide
+      delay={120}
       style={{
         width: '48%',
         flexGrow: 1,
         backgroundColor: surface,
-        borderRadius: 18,
+        borderRadius: 20,
         padding: 16,
         gap: 4,
+        borderWidth: 1,
+        borderColor: 'rgba(15, 23, 42, 0.06)',
+        shadowColor: '#0F172A',
+        shadowOpacity: 0.06,
+        shadowRadius: 12,
+        shadowOffset: { width: 0, height: 4 },
+        elevation: 2,
       }}
     >
       <Text style={{ color: mutedColor, fontSize: 12, fontWeight: '600' }}>
@@ -581,6 +606,6 @@ function StatCard({
       <Text style={{ color: textColor, opacity: 0.7, fontSize: 12 }}>
         {unit}
       </Text>
-    </View>
+    </FadeSlide>
   );
 }

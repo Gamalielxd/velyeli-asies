@@ -422,28 +422,97 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [syncNow],
   );
 
+  const syncSystemDates = useCallback(
+    async (
+      nextUsers: AllowedUser[],
+      nextSettings: Pick<
+        AppSettings,
+        'first_met_date' | 'relationship_start_date'
+      > | null,
+    ) => {
+      const rows: Array<Record<string, unknown>> = [];
+      nextUsers.slice(0, 2).forEach((user, index) => {
+        if (!user.birth_date) return;
+        rows.push({
+          system_key: `PARTNER_${index + 1}_BIRTHDAY`,
+          title: `Cumpleaños de ${user.display_name.trim()}`,
+          description: 'Cumpleaños registrado en el onboarding',
+          date_type: 'ANNUAL_MILESTONE',
+          event_date: user.birth_date,
+          icon_name: 'cake',
+          color_hex: '#FF8FA3',
+        });
+      });
+
+      if (nextSettings?.first_met_date) {
+        rows.push({
+          system_key: 'FIRST_MET',
+          title: 'El día que nos conocimos',
+          description: 'Aniversario de cuando nos conocimos',
+          date_type: 'ANNUAL_MILESTONE',
+          event_date: nextSettings.first_met_date,
+          icon_name: 'sparkles',
+          color_hex: '#4D96FF',
+        });
+      }
+
+      if (nextSettings?.relationship_start_date) {
+        rows.push({
+          system_key: 'ANNIVERSARY',
+          title: 'Nuestro aniversario de novios',
+          description: 'Aniversario de cuando nos hicimos novios',
+          date_type: 'ANNUAL_MILESTONE',
+          event_date: nextSettings.relationship_start_date,
+          icon_name: 'heart',
+          color_hex: '#FF5C8A',
+        });
+      }
+
+      if (!rows.length) return;
+      const { error } = await supabase
+        .from('important_dates')
+        .upsert(rows, { onConflict: 'system_key' });
+      if (error) throw error;
+    },
+    [],
+  );
+
   const updateSettings = useCallback(
     async (patch: SettingsPatch) => {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('app_settings')
         .update(patch)
-        .eq('id', 1);
+        .eq('id', 1)
+        .select()
+        .single<AppSettings>();
       if (error) throw error;
+      if (
+        patch.first_met_date !== undefined ||
+        patch.relationship_start_date !== undefined
+      ) {
+        await syncSystemDates(users, data);
+      }
       await syncNow();
     },
-    [syncNow],
+    [syncNow, syncSystemDates, users],
   );
 
   const updateUser = useCallback(
     async (id: string, patch: Partial<AllowedUser>) => {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('allowed_users')
         .update(patch)
-        .eq('id', id);
+        .eq('id', id)
+        .select()
+        .single<AllowedUser>();
       if (error) throw error;
+      const updatedUsers = users.map((u) => (u.id === id ? data : u));
+      if (patch.display_name !== undefined || patch.birth_date !== undefined) {
+        await syncSystemDates(updatedUsers, settings);
+      }
       await syncNow();
     },
-    [syncNow],
+    [syncNow, syncSystemDates, users, settings],
   );
 
   const currentUser = useMemo(() => {

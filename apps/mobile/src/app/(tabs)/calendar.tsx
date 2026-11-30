@@ -98,6 +98,9 @@ export default function CalendarScreen() {
             base.getMonth(),
             base.getDate(),
           );
+          if (item.last_completed_at) {
+            cursor.setDate(cursor.getDate() + step);
+          }
           if (cursor < first) {
             const diffDays = Math.floor(
               (Date.UTC(first.getFullYear(), first.getMonth(), first.getDate()) -

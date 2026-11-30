@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { FadeSlide } from '../components/Motion';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { useApp } from '../lib/app-context';
 import { getErrorMessage } from '../lib/errors';
@@ -57,7 +58,7 @@ export default function LoginScreen() {
       edges={['top', 'bottom']}
     >
       <View style={{ flex: 1, padding: 28, justifyContent: 'center', gap: 24 }}>
-        <View style={{ gap: 10 }}>
+        <FadeSlide delay={60} style={{ gap: 10 }}>
           <Image
             source={require('../../assets/images/logo.png')}
             style={{ width: 108, height: 108 }}
@@ -77,7 +78,7 @@ export default function LoginScreen() {
             Un diario privado para los dos: tiempo juntos, fotos, fechas y
             recuerdos.
           </Text>
-        </View>
+        </FadeSlide>
 
         {!configured ? (
           <View

@@ -129,14 +129,25 @@ export function nextImportantOccurrence(
     item.date_type === 'RECURRING_REMINDER' &&
     item.recurrence_interval_days
   ) {
-    const base = parseDateKey(item.event_date.slice(0, 10));
-    const baseUtc = localDayUtc(base);
+    const step = item.recurrence_interval_days;
+    const rawBase = item.last_completed_at
+      ? new Date(item.last_completed_at)
+      : parseDateKey(item.event_date.slice(0, 10));
+    let candidate = new Date(
+      rawBase.getFullYear(),
+      rawBase.getMonth(),
+      rawBase.getDate(),
+    );
+    if (item.last_completed_at) {
+      candidate = addDays(candidate, step);
+    }
+    const baseUtc = localDayUtc(candidate);
     if (baseUtc >= todayUtc) {
-      date = base;
+      date = candidate;
     } else {
       const diffDays = Math.floor((todayUtc - baseUtc) / 86_400_000);
-      const cycles = Math.ceil(diffDays / item.recurrence_interval_days);
-      date = addDays(base, cycles * item.recurrence_interval_days);
+      const cycles = Math.ceil(diffDays / step);
+      date = addDays(candidate, cycles * step);
     }
   } else if (
     item.date_type === 'RECURRING_REMINDER' &&

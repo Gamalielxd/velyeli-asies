@@ -75,16 +75,26 @@
 }
 
 .theme-card {
-  background: var(--color-surface);
+  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   color: var(--color-on-surface);
-  border-radius: 16px;
-  padding: 14px;
+  border-radius: 18px;
+  padding: 15px;
   box-shadow: var(--shadow);
-  border: 2px solid transparent;
+  border: 2px solid var(--border-subtle);
+  animation: fadeUp 0.45s var(--ease-spring) both;
+  transition: transform 0.22s var(--ease-spring), border-color 0.2s ease, box-shadow 0.25s ease;
+}
+
+.theme-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-lift);
 }
 
 .theme-card.selected {
   border-color: var(--color-primary);
+  box-shadow: 0 12px 28px -10px color-mix(in srgb, var(--color-primary) 42%, transparent);
 }
 
 .theme-swatches {

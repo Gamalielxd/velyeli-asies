@@ -33,14 +33,27 @@ import { ImportantDatesService } from '../core/important-dates.service';
         <router-outlet />
       </main>
 
-      <nav class="bottom-nav">
+      <nav class="bottom-nav" aria-label="Navegación principal">
         <a routerLink="/" [routerLinkActiveOptions]="{ exact: true }" routerLinkActive="on">
-          Inicio
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.7-4.35-9.33-8.28C.6 9.63 2.24 5.5 6.05 5.1c2.04-.22 3.84.83 4.95 2.4 1.11-1.57 2.91-2.62 4.95-2.4 3.81.4 5.45 4.53 3.38 7.62C18.7 16.65 12 21 12 21z"/></svg>
+          <span>Inicio</span>
         </a>
-        <a routerLink="/calendar" routerLinkActive="on">Calendario</a>
-        <a routerLink="/summaries" routerLinkActive="on">Resumen</a>
-        <a routerLink="/dates" routerLinkActive="on">Fechas</a>
-        <a routerLink="/settings" routerLinkActive="on">Ajustes</a>
+        <a routerLink="/calendar" routerLinkActive="on">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+          <span>Calendario</span>
+        </a>
+        <a routerLink="/summaries" routerLinkActive="on">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.4 5.6L20 11l-5.6 2.4L12 19l-2.4-5.6L4 11l5.6-2.4L12 3z"/></svg>
+          <span>Resumen</span>
+        </a>
+        <a routerLink="/dates" routerLinkActive="on">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v13M4 12h16v9H4zM2 8h20v4H2zM12 8c-1.5-3-5-3-5-1s3.5 1 5 1zm0 0c1.5-3 5-3 5-1s-3.5 1-5 1z"/></svg>
+          <span>Fechas</span>
+        </a>
+        <a routerLink="/settings" routerLinkActive="on">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.82-.33 1.7 1.7 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.51 1.7 1.7 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .33-1.82 1.7 1.7 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.51-1 1.7 1.7 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.82.33h.08a1.7 1.7 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.51 1.7 1.7 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.33 1.82v.08a1.7 1.7 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
+          <span>Ajustes</span>
+        </a>
       </nav>
     </div>
   `,

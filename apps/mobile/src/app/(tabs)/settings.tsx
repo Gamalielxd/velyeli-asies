@@ -3,6 +3,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, Switch, Text, View } from 'react-native';
 import { Field } from '../../components/Field';
+import { FadeSlide } from '../../components/Motion';
 import { Page } from '../../components/Page';
 import { PrimaryButton } from '../../components/PrimaryButton';
 import { useApp } from '../../lib/app-context';
@@ -588,18 +589,26 @@ function SectionCard({
   children: React.ReactNode;
 }) {
   return (
-    <View
+    <FadeSlide
+      delay={70}
       style={{
         backgroundColor: surface,
-        borderRadius: 18,
+        borderRadius: 20,
         padding: 16,
         gap: 12,
+        borderWidth: 1,
+        borderColor: 'rgba(15, 23, 42, 0.06)',
+        shadowColor: '#0F172A',
+        shadowOpacity: 0.05,
+        shadowRadius: 12,
+        shadowOffset: { width: 0, height: 4 },
+        elevation: 2,
       }}
     >
       <Text style={{ fontSize: 16, fontWeight: '800', color: titleColor }}>
         {title}
       </Text>
       {children}
-    </View>
+    </FadeSlide>
   );
 }

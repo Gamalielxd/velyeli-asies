@@ -314,7 +314,14 @@ export class DashboardPage implements OnDestroy {
       const base = date.last_completed_at
         ? new Date(date.last_completed_at)
         : parseDateKey(date.event_date.slice(0, 10));
-      const candidate = new Date(base);
+      const candidate = new Date(
+        base.getFullYear(),
+        base.getMonth(),
+        base.getDate(),
+      );
+      if (date.last_completed_at) {
+        candidate.setDate(candidate.getDate() + date.recurrence_interval_days);
+      }
       while (
         Date.UTC(candidate.getFullYear(), candidate.getMonth(), candidate.getDate()) <
         todayUtc

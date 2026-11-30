@@ -2,7 +2,7 @@
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: var(--color-bg);
+  background: transparent;
   color: var(--color-on-bg);
 }
 
@@ -13,89 +13,150 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 18px;
-  backdrop-filter: blur(12px);
-  background: color-mix(in srgb, var(--color-bg) 82%, transparent);
+  padding: 12px 18px;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  background: color-mix(in srgb, var(--color-bg) 76%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-on-surface) 6%, transparent);
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   text-decoration: none;
   color: inherit;
+  font-family: var(--font-display);
+  font-size: 1.12rem;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
 }
 
 .logo-img {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   object-fit: contain;
   border-radius: 10px;
+  transition: transform 0.3s var(--ease-spring);
+}
+
+.brand:hover .logo-img {
+  transform: scale(1.08) rotate(-4deg);
 }
 
 .who {
   display: flex;
   align-items: center;
-  gap: 12px;
-  font-size: 0.85rem;
+  gap: 10px;
+  font-size: 0.84rem;
 }
 
 .name {
-  opacity: 0.75;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-surface) 80%, transparent);
+  border: 1px solid var(--border-subtle);
+  font-weight: 600;
+  font-size: 0.78rem;
 }
 
 .link {
   border: 0;
-  background: transparent;
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
   color: var(--color-primary);
+  border-radius: 999px;
+  padding: 6px 12px;
   font: inherit;
-  font-weight: 600;
+  font-size: 0.78rem;
+  font-weight: 700;
   cursor: pointer;
+  transition: transform 0.18s var(--ease-spring), background-color 0.2s ease;
+}
+
+.link:hover {
+  background: color-mix(in srgb, var(--color-primary) 18%, transparent);
+  transform: translateY(-1px);
 }
 
 .content {
   flex: 1;
   width: min(920px, 100%);
   margin: 0 auto;
-  padding: 8px 16px 100px;
+  padding: 10px 16px 110px;
 }
 
 .bottom-nav {
   position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  left: 50%;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: min(560px, calc(100% - 24px));
   z-index: 30;
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
-  backdrop-filter: blur(14px);
-  border-top: 1px solid color-mix(in srgb, var(--color-on-surface) 8%, transparent);
-  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  gap: 4px;
+  background: color-mix(in srgb, var(--color-surface) 86%, transparent);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid color-mix(in srgb, var(--color-on-surface) 10%, transparent);
+  border-radius: 22px;
+  padding: 6px;
+  box-shadow: 0 18px 42px -12px rgba(15, 23, 42, 0.22);
 }
 
 .bottom-nav a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
   text-align: center;
-  padding: 10px 4px;
-  border-radius: 12px;
+  padding: 8px 4px;
+  border-radius: 16px;
   text-decoration: none;
-  color: color-mix(in srgb, var(--color-on-surface) 62%, transparent);
-  font-size: 0.72rem;
-  font-weight: 600;
+  color: color-mix(in srgb, var(--color-on-surface) 58%, transparent);
+  font-size: 0.68rem;
+  font-weight: 700;
+  transition:
+    color 0.2s ease,
+    background-color 0.25s var(--ease-spring),
+    transform 0.2s var(--ease-spring);
+}
+
+.bottom-nav a svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.25s var(--ease-spring);
+}
+
+.bottom-nav a:hover {
+  color: var(--color-primary);
+}
+
+.bottom-nav a:active {
+  transform: scale(0.93);
 }
 
 .bottom-nav a.on {
   color: var(--color-primary);
-  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+  background: color-mix(in srgb, var(--color-primary) 13%, transparent);
+}
+
+.bottom-nav a.on svg {
+  transform: translateY(-1px) scale(1.08);
 }
 
 .global-error {
-  margin: 0 16px 10px;
+  margin: 10px 16px 0;
   padding: 10px 14px;
-  border-radius: 12px;
+  border-radius: 14px;
   background: #fff1f2;
   color: #9f1239;
+  border: 1px solid #fecdd3;
   font-size: 0.85rem;
 }

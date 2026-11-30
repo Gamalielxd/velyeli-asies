@@ -6,9 +6,17 @@ import { formatDuration, formatTime } from '../../core/date.utils';
   selector: 'app-timer-card',
   template: `
     <section class="timer-card" [class.active]="!!active()">
-      <p class="timer-label">
-        {{ active() ? 'Tiempo juntos ahora' : '¿Empezamos un momento?' }}
-      </p>
+      <div class="timer-top">
+        @if (active()) {
+          <span class="live-badge">
+            <span class="live-dot"></span>
+            En vivo
+          </span>
+        }
+        <p class="timer-label">
+          {{ active() ? 'Tiempo juntos ahora' : '¿Empezamos un momento?' }}
+        </p>
+      </div>
       <p class="timer-value">{{ formatDuration(elapsed()) }}</p>
       @if (active(); as session) {
         <p class="timer-meta">

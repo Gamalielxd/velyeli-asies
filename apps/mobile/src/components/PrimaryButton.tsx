@@ -1,11 +1,12 @@
 import {
   ActivityIndicator,
-  Pressable,
   Text,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
 import { useApp } from '../lib/app-context';
+import { getContrastTextColor } from '../lib/theme';
+import { ScalePressable } from './Motion';
 
 export function PrimaryButton({
   label,
@@ -33,26 +34,32 @@ export function PrimaryButton({
         : 'transparent';
   const textColor =
     variant === 'solid'
-      ? '#FFFFFF'
+      ? getContrastTextColor(theme.primary_color)
       : variant === 'danger'
         ? '#B91C1C'
         : theme.primary_color;
 
   return (
-    <Pressable
+    <ScalePressable
       onPress={onPress}
       disabled={isDisabled}
-      style={({ pressed }) => [
+      scaleTo={0.97}
+      style={[
         {
           backgroundColor,
           borderWidth: variant === 'outline' ? 1.5 : 0,
           borderColor: theme.primary_color,
-          borderRadius: 14,
-          paddingVertical: 14,
+          borderRadius: 16,
+          paddingVertical: 15,
           paddingHorizontal: 18,
           alignItems: 'center',
           justifyContent: 'center',
-          opacity: isDisabled ? 0.6 : pressed ? 0.85 : 1,
+          opacity: isDisabled ? 0.6 : 1,
+          shadowColor: variant === 'solid' ? theme.primary_color : '#0F172A',
+          shadowOpacity: variant === 'solid' ? 0.25 : 0,
+          shadowRadius: 12,
+          shadowOffset: { width: 0, height: 6 },
+          elevation: variant === 'solid' ? 4 : 0,
         },
         style,
       ]}
@@ -64,6 +71,6 @@ export function PrimaryButton({
           {label}
         </Text>
       )}
-    </Pressable>
+    </ScalePressable>
   );
 }
