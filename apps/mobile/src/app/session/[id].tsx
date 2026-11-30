@@ -1,7 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, Switch, Text, View } from 'react-native';
+import { Alert, Modal, Pressable, Switch, Text, View } from 'react-native';
 import { Field } from '../../components/Field';
 import { FullScreenLoader } from '../../components/FullScreenLoader';
 import { Page } from '../../components/Page';
@@ -10,8 +12,16 @@ import { useApp } from '../../lib/app-context';
 import { dateKey, formatDuration } from '../../lib/dates';
 import { getLocalSession } from '../../lib/db';
 import { getErrorMessage } from '../../lib/errors';
+import { resolveCategoryIcon } from '../../lib/icons';
+import {
+  driveMediaUrl,
+  loadMediaForSession,
+  softDeleteMediaItem,
+  uploadSessionMedia,
+  type PickedMediaAsset,
+} from '../../lib/media';
 import { getContrastTextColor } from '../../lib/theme';
-import type { LocalSession } from '../../lib/types';
+import type { LocalSession, MediaItem } from '../../lib/types';
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_PATTERN = /^\d{2}:\d{2}$/;
@@ -35,17 +45,23 @@ function buildLocalDate(dateStr: string, timeStr: string): Date | null {
 export default function SessionDetailScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ id?: string; date?: string }>();
-  const sessionId = typeof params.id === 'string' ? params.id : '';
+  const initialId = typeof params.id === 'string' ? params.id : '';
   const initialDateParam = typeof params.date === 'string' ? params.date : '';
-  const isNew = sessionId === 'new';
 
   const {
     categories,
+    users,
     theme,
+    currentUser,
+    accessToken,
     createManualSession,
     saveSessionDetails,
     deleteSession,
+    showToast,
   } = useApp();
+
+  const [sessionId, setSessionId] = useState(initialId);
+  const isNew = sessionId === 'new';
 
   const [loading, setLoading] = useState(!isNew);
   const [session, setSession] = useState<LocalSession | null>(null);
@@ -58,6 +74,12 @@ export default function SessionDetailScreen() {
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
   const [hadIntimacy, setHadIntimacy] = useState(false);
+
+  const [media, setMedia] = useState<MediaItem[]>([]);
+  const [queuedAssets, setQueuedAssets] = useState<PickedMediaAsset[]>([]);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [viewerItem, setViewerItem] = useState<MediaItem | null>(null);
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -97,6 +119,13 @@ export default function SessionDetailScreen() {
         setTitle(found.title ?? '');
         setNotes(found.notes ?? '');
         setHadIntimacy(found.had_intimacy);
+
+        try {
+          const items = await loadMediaForSession(sessionId);
+          if (active) setMedia(items);
+        } catch {
+          // Sin conexión: no bloquea la edición local.
+        }
       } catch (err) {
         if (active) setError(getErrorMessage(err));
       } finally {
@@ -126,6 +155,87 @@ export default function SessionDetailScreen() {
 
   if (loading) return <FullScreenLoader message="Cargando salida..." />;
 
+  async function handlePickMedia() {
+    setError(null);
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      showToast(
+        'warning',
+        'Permiso necesario',
+        'Activa el acceso a tu galería para subir fotos o videos.',
+      );
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images', 'videos'],
+      allowsMultipleSelection: true,
+      quality: 0.85,
+    });
+    if (result.canceled || !result.assets.length) return;
+
+    const picked: PickedMediaAsset[] = result.assets.map((asset) => ({
+      uri: asset.uri,
+      fileName: asset.fileName,
+      mimeType: asset.mimeType,
+      fileSize: asset.fileSize,
+      type: asset.type,
+    }));
+
+    if (isNew) {
+      setQueuedAssets((prev) => [...prev, ...picked]);
+      showToast(
+        'info',
+        `${picked.length} archivo(s) listos`,
+        'Se subirán a Google Drive al guardar la salida.',
+      );
+      return;
+    }
+
+    setUploadingMedia(true);
+    try {
+      for (const asset of picked) {
+        const uploaded = await uploadSessionMedia(
+          sessionId,
+          asset,
+          currentUser?.id ?? null,
+        );
+        setMedia((prev) => [...prev, uploaded]);
+      }
+      showToast('success', 'Recuerdos subidos', 'Guardados en tu Google Drive.');
+    } catch (err) {
+      showToast('error', 'No se pudo subir', getErrorMessage(err));
+    } finally {
+      setUploadingMedia(false);
+    }
+  }
+
+  function confirmRemoveMedia(item: MediaItem) {
+    Alert.alert(
+      'Quitar recuerdo',
+      '¿Quitar este archivo de la salida? Seguirá en Google Drive.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Quitar',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              try {
+                await softDeleteMediaItem(item.id);
+                setMedia((prev) => prev.filter((m) => m.id !== item.id));
+                if (viewerItem?.id === item.id) setViewerItem(null);
+                showToast('success', 'Recuerdo quitado');
+              } catch (err) {
+                showToast('error', 'Error al quitar', getErrorMessage(err));
+              }
+            })();
+          },
+        },
+      ],
+    );
+  }
+
   async function handleSave() {
     setError(null);
     if (!computedRange) {
@@ -144,11 +254,33 @@ export default function SessionDetailScreen() {
         ended_at: computedRange.end.toISOString(),
       };
 
+      let targetId = sessionId;
       if (isNew) {
-        await createManualSession(payload);
+        targetId = await createManualSession(payload);
+        setSessionId(targetId);
       } else {
         await saveSessionDetails(sessionId, payload);
       }
+
+      if (queuedAssets.length > 0) {
+        setUploadingMedia(true);
+        try {
+          for (const asset of queuedAssets) {
+            await uploadSessionMedia(targetId, asset, currentUser?.id ?? null);
+          }
+          setQueuedAssets([]);
+        } catch (uploadErr) {
+          showToast(
+            'warning',
+            'Salida guardada, fotos pendientes',
+            getErrorMessage(uploadErr),
+          );
+        } finally {
+          setUploadingMedia(false);
+        }
+      }
+
+      showToast('success', isNew ? 'Salida registrada' : 'Cambios guardados');
       router.back();
     } catch (err) {
       setError(getErrorMessage(err));
@@ -172,6 +304,7 @@ export default function SessionDetailScreen() {
               setSaving(true);
               try {
                 await deleteSession(session.id);
+                showToast('success', 'Salida eliminada');
                 router.back();
               } catch (err) {
                 setError(getErrorMessage(err));
@@ -183,6 +316,10 @@ export default function SessionDetailScreen() {
       ],
     );
   }
+
+  const viewerUploader = viewerItem?.uploaded_by
+    ? users.find((u) => u.id === viewerItem.uploaded_by)?.display_name
+    : null;
 
   return (
     <Page contentStyle={{ gap: 18 }}>
@@ -224,7 +361,7 @@ export default function SessionDetailScreen() {
       <View
         style={{
           backgroundColor: theme.surface_color,
-          borderRadius: 18,
+          borderRadius: 20,
           padding: 16,
           gap: 14,
         }}
@@ -262,7 +399,7 @@ export default function SessionDetailScreen() {
         </View>
 
         <View style={{ gap: 8 }}>
-          <Text style={{ fontWeight: '600', color: '#374151', fontSize: 13 }}>
+          <Text style={{ fontWeight: '600', color: mutedColor, fontSize: 13 }}>
             Categoría
           </Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -307,15 +444,12 @@ export default function SessionDetailScreen() {
                     backgroundColor: selected ? cat.color_hex : theme.surface_color,
                   }}
                 >
-                  <View
-                    style={{
-                      width: 8,
-                      height: 8,
-                      borderRadius: 4,
-                      backgroundColor: selected
-                        ? getContrastTextColor(cat.color_hex)
-                        : cat.color_hex,
-                    }}
+                  <Ionicons
+                    name={resolveCategoryIcon(cat.icon_name)}
+                    size={14}
+                    color={
+                      selected ? getContrastTextColor(cat.color_hex) : cat.color_hex
+                    }
                   />
                   <Text
                     style={{
@@ -360,12 +494,10 @@ export default function SessionDetailScreen() {
             paddingTop: 4,
           }}
         >
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={{ fontWeight: '700', color: onSurface }}>
-              Momento especial
-            </Text>
-            <Text style={{ fontSize: 12, color: mutedColor }}>
-              Indicador discreto de Amorcito para el resumen.
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Ionicons name="heart" size={18} color={theme.primary_color} />
+            <Text style={{ fontWeight: '700', fontSize: 15, color: onSurface }}>
+              Amorcito
             </Text>
           </View>
           <Switch
@@ -374,6 +506,120 @@ export default function SessionDetailScreen() {
             trackColor={{ false: '#D1D5DB', true: theme.primary_color }}
           />
         </View>
+      </View>
+
+      <View
+        style={{
+          backgroundColor: theme.surface_color,
+          borderRadius: 20,
+          padding: 16,
+          gap: 12,
+        }}
+      >
+        <Text style={{ fontSize: 16, fontWeight: '800', color: onSurface }}>
+          Fotos y videos
+        </Text>
+
+        {media.length > 0 ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {media.map((item) => {
+              const uri = driveMediaUrl(item.drive_file_id, accessToken);
+              return (
+                <View
+                  key={item.id}
+                  style={{ width: 92, height: 92, borderRadius: 14, overflow: 'hidden' }}
+                >
+                  <Pressable
+                    onPress={() => setViewerItem(item)}
+                    style={{ flex: 1, backgroundColor: theme.background_color }}
+                  >
+                    <Image
+                      source={{ uri }}
+                      style={{ width: '100%', height: '100%' }}
+                      contentFit="cover"
+                      cachePolicy="memory-disk"
+                    />
+                    {item.media_type === 'VIDEO' ? (
+                      <View
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          backgroundColor: 'rgba(0,0,0,0.28)',
+                        }}
+                      >
+                        <Ionicons name="play-circle" size={28} color="#FFFFFF" />
+                      </View>
+                    ) : null}
+                  </Pressable>
+                  <Pressable
+                    onPress={() => confirmRemoveMedia(item)}
+                    style={{
+                      position: 'absolute',
+                      top: 4,
+                      right: 4,
+                      width: 22,
+                      height: 22,
+                      borderRadius: 11,
+                      backgroundColor: 'rgba(15,23,42,0.72)',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Ionicons name="close" size={14} color="#FFFFFF" />
+                  </Pressable>
+                </View>
+              );
+            })}
+          </View>
+        ) : null}
+
+        {queuedAssets.length > 0 ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {queuedAssets.map((asset, index) => (
+              <View
+                key={`${asset.uri}-${index}`}
+                style={{ width: 82, height: 82, borderRadius: 12, overflow: 'hidden' }}
+              >
+                <Image
+                  source={{ uri: asset.uri }}
+                  style={{ width: '100%', height: '100%' }}
+                  contentFit="cover"
+                />
+                <Pressable
+                  onPress={() =>
+                    setQueuedAssets((prev) => prev.filter((_, i) => i !== index))
+                  }
+                  style={{
+                    position: 'absolute',
+                    top: 4,
+                    right: 4,
+                    width: 20,
+                    height: 20,
+                    borderRadius: 10,
+                    backgroundColor: 'rgba(15,23,42,0.72)',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Ionicons name="close" size={12} color="#FFFFFF" />
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        <PrimaryButton
+          label={
+            uploadingMedia
+              ? 'Subiendo a Google Drive…'
+              : 'Agregar fotos o videos'
+          }
+          variant="outline"
+          loading={uploadingMedia}
+          onPress={() => void handlePickMedia()}
+        />
       </View>
 
       <PrimaryButton
@@ -390,6 +636,64 @@ export default function SessionDetailScreen() {
           disabled={saving}
         />
       ) : null}
+
+      <Modal
+        visible={Boolean(viewerItem)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setViewerItem(null)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(2, 6, 23, 0.94)',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 18,
+          }}
+        >
+          {viewerItem ? (
+            <Image
+              source={{
+                uri: driveMediaUrl(viewerItem.drive_file_id, accessToken),
+              }}
+              style={{ width: '100%', height: '78%' }}
+              contentFit="contain"
+            />
+          ) : null}
+          {viewerUploader ? (
+            <View
+              style={{
+                marginTop: 12,
+                paddingHorizontal: 14,
+                paddingVertical: 6,
+                borderRadius: 999,
+                backgroundColor: 'rgba(255,255,255,0.14)',
+              }}
+            >
+              <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '600' }}>
+                Subido por {viewerUploader}
+              </Text>
+            </View>
+          ) : null}
+          <Pressable
+            onPress={() => setViewerItem(null)}
+            style={{
+              position: 'absolute',
+              top: 48,
+              right: 20,
+              width: 40,
+              height: 40,
+              borderRadius: 20,
+              backgroundColor: 'rgba(255,255,255,0.18)',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="close" size={24} color="#FFFFFF" />
+          </Pressable>
+        </View>
+      </Modal>
     </Page>
   );
 }

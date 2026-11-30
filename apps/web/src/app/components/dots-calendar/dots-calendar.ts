@@ -1,5 +1,6 @@
 import { Component, computed, input, output } from '@angular/core';
 import { ImportantDate, Session } from '../../core/models';
+import { categoryIconPath } from '../../core/category-icons';
 import {
   dateKey,
   parseDateKey,
@@ -9,6 +10,7 @@ import {
 interface CalendarDot {
   color: string;
   label: string;
+  iconPath: string;
 }
 
 interface CalendarCell {
@@ -45,7 +47,14 @@ interface CalendarCell {
               }
               <span class="dots">
                 @for (dot of cell.dots; track $index) {
-                  <span class="dot" [style.background]="dot.color" [title]="dot.label"></span>
+                  <svg
+                    class="dot-icon"
+                    viewBox="0 0 24 24"
+                    [style.color]="dot.color"
+                    [attr.aria-label]="dot.label"
+                  >
+                    <path [attr.d]="dot.iconPath" />
+                  </svg>
                 }
               </span>
             </button>
@@ -140,7 +149,10 @@ export class DotsCalendar {
         for (const session of sessionsByDay.get(key) ?? []) {
           const color = session.categories?.color_hex ?? '#94A3B8';
           const label = session.categories?.name ?? 'Sin categoría';
-          if (!dots.some((d) => d.color === color)) dots.push({ color, label });
+          const iconPath = categoryIconPath(session.categories?.icon_name);
+          if (!dots.some((d) => d.color === color && d.iconPath === iconPath)) {
+            dots.push({ color, label, iconPath });
+          }
         }
       }
 
@@ -149,7 +161,7 @@ export class DotsCalendar {
         key,
         inMonth,
         isToday: key === todayKey,
-        dots,
+        dots: dots.slice(0, 3),
         hasEvent: key ? eventKeys.has(key) : false,
       });
     }

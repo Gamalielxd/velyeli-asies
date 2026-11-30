@@ -5,6 +5,7 @@ import { SessionsService } from '../../core/sessions.service';
 import { SettingsService } from '../../core/settings.service';
 import { ImportantDatesService } from '../../core/important-dates.service';
 import { SummariesService } from '../../core/summaries.service';
+import { MediaService } from '../../core/media.service';
 import { ImportantDate, MonthlySummary, Session } from '../../core/models';
 import {
   daysSince,
@@ -25,12 +26,18 @@ interface UpcomingEvent {
   selector: 'app-dashboard',
   imports: [RouterLink, TimerCard],
   template: `
-    <section class="hero">
-      <p class="eyebrow">
-        {{ currentUser() ? 'Sesión de ' + currentUser()!.display_name : 'Nuestro espacio' }}
-      </p>
-      <h1>{{ greeting() }}</h1>
-      <p class="sub">{{ subtitle() }}</p>
+    <section class="hero hero-row">
+      <a class="hero-avatar" routerLink="/settings" aria-label="Cambiar foto de perfil">
+        @if (avatarUrl(); as src) {
+          <img [src]="src" [alt]="currentUser()?.display_name ?? 'Perfil'" />
+        } @else {
+          <span>{{ (currentUser()?.display_name ?? 'V').slice(0, 1) }}</span>
+        }
+      </a>
+      <div>
+        <h1>{{ greeting() }}</h1>
+        <p class="sub">Cada momento juntos cuenta.</p>
+      </div>
     </section>
 
     <app-timer-card
@@ -121,6 +128,7 @@ export class DashboardPage implements OnDestroy {
   private readonly settings = inject(SettingsService);
   private readonly importantDates = inject(ImportantDatesService);
   private readonly summaries = inject(SummariesService);
+  private readonly media = inject(MediaService);
 
   readonly now = signal(Date.now());
   readonly busy = signal(false);
@@ -128,6 +136,7 @@ export class DashboardPage implements OnDestroy {
   readonly justStopped = signal<string | null>(null);
   readonly pending = signal<Session[]>([]);
   readonly monthSummary = signal<MonthlySummary | null>(null);
+  readonly avatarUrl = signal<string | null>(null);
 
   readonly active = this.sessions.active;
   private readonly timer = setInterval(() => this.now.set(Date.now()), 1000);
@@ -142,13 +151,6 @@ export class DashboardPage implements OnDestroy {
 
   readonly currentUser = this.settings.currentUser;
   readonly greeting = computed(() => this.settings.welcomeTitle());
-  readonly subtitle = computed(() => {
-    const partner = this.settings.partner();
-    if (partner) {
-      return `Espacio compartido con ${partner.display_name} · Cada momento juntos cuenta.`;
-    }
-    return 'Cada momento juntos cuenta.';
-  });
   readonly activeStartedBy = computed(() =>
     this.settings.userNameById(this.active()?.created_by),
   );
@@ -179,6 +181,14 @@ export class DashboardPage implements OnDestroy {
     effect(() => {
       const revision = this.sessions.revision();
       if (revision > 0) void this.refreshPending();
+    });
+    effect(() => {
+      const raw = this.currentUser()?.avatar_url;
+      if (!raw) {
+        this.avatarUrl.set(null);
+        return;
+      }
+      void this.media.resolveAvatarUrl(raw).then((url) => this.avatarUrl.set(url));
     });
   }
 

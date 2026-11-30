@@ -1,9 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, Switch, Text, View } from 'react-native';
+import { Alert, Pressable, Switch, Text, TextInput, View } from 'react-native';
+import Animated, { FadeIn } from 'react-native-reanimated';
+import { Avatar } from '../../components/Avatar';
 import { Field } from '../../components/Field';
-import { FadeSlide } from '../../components/Motion';
 import { Page } from '../../components/Page';
 import { PrimaryButton } from '../../components/PrimaryButton';
 import { useApp } from '../../lib/app-context';
@@ -12,21 +14,48 @@ import {
   isBiometricEnabled,
   setBiometricEnabled,
 } from '../../lib/biometrics';
+import { monthName } from '../../lib/dates';
 import { pendingLocalSessions } from '../../lib/db';
 import { getErrorMessage } from '../../lib/errors';
+import { CATEGORY_ICONS, resolveCategoryIcon } from '../../lib/icons';
 import { getContrastTextColor } from '../../lib/theme';
 import { updateTimerWidget } from '../../widgets/VelyeliWidget';
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const COLOR_PRESETS = [
+const HEX_PATTERN = /^#[0-9A-Fa-f]{6}$/;
+
+const COLOR_SWATCHES = [
   '#FF5C8A',
-  '#4D96FF',
-  '#6BCB77',
+  '#E63946',
+  '#F43F5E',
+  '#EC4899',
   '#9B5DE5',
-  '#F4A261',
+  '#6366F1',
+  '#4D96FF',
+  '#0096C7',
   '#2A9D8F',
+  '#52B788',
+  '#6BCB77',
+  '#F4A261',
   '#FB8500',
+  '#E9C46A',
+  '#7F5539',
+  '#1D3557',
+  '#111827',
+  '#1F2937',
+  '#FFF5F7',
+  '#F8FAFC',
+  '#FAF7FF',
+  '#FFFFFF',
 ];
+
+type SectionId =
+  | 'profile'
+  | 'appearance'
+  | 'categories'
+  | 'dates'
+  | 'privacy'
+  | 'account';
 
 function validDate(value: string): boolean {
   if (!DATE_PATTERN.test(value)) return false;
@@ -40,17 +69,24 @@ export default function SettingsScreen() {
     users,
     categories,
     themes,
+    monthly,
     theme,
     currentUser,
-    syncing,
-    syncError,
     syncNow,
     updateSettings,
     updateUser,
+    uploadUserAvatar,
+    createTheme,
+    deleteTheme,
+    assignMonthlyTheme,
     saveCategory,
     deleteCategory,
     signOut,
+    showToast,
   } = useApp();
+
+  const [openSection, setOpenSection] = useState<SectionId | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [canUseBiometrics, setCanUseBiometrics] = useState(false);
@@ -60,13 +96,27 @@ export default function SettingsScreen() {
   const [relationshipStart, setRelationshipStart] = useState('');
   const [names, setNames] = useState<string[]>([]);
   const [birthDates, setBirthDates] = useState<string[]>([]);
+  const [uploadingAvatarId, setUploadingAvatarId] = useState<string | null>(null);
 
   const [newCategoryName, setNewCategoryName] = useState('');
-  const [newCategoryColor, setNewCategoryColor] = useState(COLOR_PRESETS[0]);
+  const [newCategoryColor, setNewCategoryColor] = useState('#FF5C8A');
+  const [newCategoryIcon, setNewCategoryIcon] = useState('heart');
+
+  const [showThemeCreator, setShowThemeCreator] = useState(false);
+  const [showMonthlyAssign, setShowMonthlyAssign] = useState(false);
+  const [draftTheme, setDraftTheme] = useState({
+    name: '',
+    primary_color: '#FF5C8A',
+    secondary_color: '#FFB3C1',
+    accent_color: '#FF758F',
+    background_color: '#FFF5F7',
+    surface_color: '#FFFFFF',
+  });
+  const [activeColorField, setActiveColorField] = useState<
+    'primary_color' | 'secondary_color' | 'accent_color' | 'background_color' | 'surface_color'
+  >('primary_color');
 
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   const refreshLocalMeta = useCallback(async () => {
     const [pendingList, bioAvailable, bioEnabled] = await Promise.all([
@@ -95,24 +145,72 @@ export default function SettingsScreen() {
     setBirthDates(users.map((u) => u.birth_date ?? ''));
   }, [users]);
 
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await syncNow({ notify: true });
+      await refreshLocalMeta();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [syncNow, refreshLocalMeta]);
+
   const onPrimary = getContrastTextColor(theme.primary_color);
   const onSurface = getContrastTextColor(theme.surface_color);
   const onBackground = getContrastTextColor(theme.background_color);
   const mutedColor = onSurface === '#FFFFFF' ? '#D1D5DB' : '#6B7280';
 
+  function toggle(section: SectionId) {
+    setOpenSection((prev) => (prev === section ? null : section));
+  }
+
+  async function handlePickAvatar(userId: string) {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      showToast(
+        'warning',
+        'Permiso necesario',
+        'Permite acceso a tu galería para elegir tu foto de perfil.',
+      );
+      return;
+    }
+
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.8,
+    });
+    if (res.canceled || !res.assets[0]) return;
+
+    const asset = res.assets[0];
+    setUploadingAvatarId(userId);
+    try {
+      await uploadUserAvatar(userId, {
+        uri: asset.uri,
+        fileName: asset.fileName,
+        mimeType: asset.mimeType,
+        fileSize: asset.fileSize,
+        type: 'image',
+      });
+      showToast('success', 'Foto actualizada', 'Tu avatar ya está sincronizado.');
+    } catch (err) {
+      showToast('error', 'No se pudo subir', getErrorMessage(err));
+    } finally {
+      setUploadingAvatarId(null);
+    }
+  }
+
   async function handleToggleBiometric(next: boolean) {
     await setBiometricEnabled(next);
     setBiometricOn(next);
-    setMessage(
-      next
-        ? 'Bloqueo biométrico activado.'
-        : 'Bloqueo biométrico desactivado.',
+    showToast(
+      'success',
+      next ? 'Bloqueo activado' : 'Bloqueo desactivado',
     );
   }
 
   async function handleThemeMode(mode: 'AUTO_MONTHLY' | 'MANUAL') {
-    setError(null);
-    setMessage(null);
     try {
       const activeId =
         mode === 'MANUAL'
@@ -121,41 +219,111 @@ export default function SettingsScreen() {
           : settings?.active_theme_id ?? null;
       await updateSettings({ theme_mode: mode, active_theme_id: activeId });
       await updateTimerWidget();
-      setMessage(
-        mode === 'MANUAL'
-          ? 'Tema fijo activado.'
-          : 'Tema automático por mes activado.',
+      showToast(
+        'success',
+        mode === 'MANUAL' ? 'Tema fijo activado' : 'Tema automático por mes',
       );
     } catch (err) {
-      setError(getErrorMessage(err));
+      showToast('error', 'Error de tema', getErrorMessage(err));
     }
   }
 
   async function handleSelectTheme(themeId: string, themeName: string) {
-    setError(null);
-    setMessage(null);
     try {
       await updateSettings({ theme_mode: 'MANUAL', active_theme_id: themeId });
       await updateTimerWidget();
-      setMessage(`Tema «${themeName}» aplicado.`);
+      showToast('success', `Tema «${themeName}» aplicado`);
     } catch (err) {
-      setError(getErrorMessage(err));
+      showToast('error', 'No se pudo aplicar', getErrorMessage(err));
+    }
+  }
+
+  async function handleCreateTheme() {
+    if (!draftTheme.name.trim()) {
+      showToast('warning', 'Falta el nombre', 'Ponle un nombre a tu tema.');
+      return;
+    }
+    const colors = [
+      draftTheme.primary_color,
+      draftTheme.secondary_color,
+      draftTheme.accent_color,
+      draftTheme.background_color,
+      draftTheme.surface_color,
+    ];
+    if (colors.some((c) => !HEX_PATTERN.test(c))) {
+      showToast('warning', 'Color inválido', 'Usa códigos HEX como #FF5C8A.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const created = await createTheme({
+        ...draftTheme,
+        name: draftTheme.name.trim(),
+      });
+      setDraftTheme({
+        name: '',
+        primary_color: '#FF5C8A',
+        secondary_color: '#FFB3C1',
+        accent_color: '#FF758F',
+        background_color: '#FFF5F7',
+        surface_color: '#FFFFFF',
+      });
+      setShowThemeCreator(false);
+      showToast('success', `Tema «${created.name}» creado y activado`);
+    } catch (err) {
+      showToast('error', 'No se pudo crear', getErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function confirmDeleteTheme(id: string, name: string) {
+    Alert.alert('Eliminar tema', `¿Eliminar el tema «${name}»?`, [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Eliminar',
+        style: 'destructive',
+        onPress: () => {
+          void (async () => {
+            try {
+              await deleteTheme(id);
+              showToast('success', `Tema «${name}» eliminado`);
+            } catch (err) {
+              showToast('error', 'No se pudo eliminar', getErrorMessage(err));
+            }
+          })();
+        },
+      },
+    ]);
+  }
+
+  async function handleCycleMonthTheme(monthNumber: number, currentId: string | null) {
+    if (!themes.length) return;
+    const idx = themes.findIndex((t) => t.id === currentId);
+    const nextTheme = themes[(idx + 1) % themes.length];
+    try {
+      await assignMonthlyTheme(monthNumber, nextTheme.id);
+      showToast(
+        'success',
+        `${monthName(monthNumber)} → ${nextTheme.name}`,
+      );
+    } catch (err) {
+      showToast('error', 'Error al asignar', getErrorMessage(err));
     }
   }
 
   async function handleSaveDates() {
-    setError(null);
-    setMessage(null);
     if (firstMet && !validDate(firstMet)) {
-      setError('Usa el formato AAAA-MM-DD para cuando se conocieron.');
+      showToast('warning', 'Formato inválido', 'Usa AAAA-MM-DD para cuando se conocieron.');
       return;
     }
     if (relationshipStart && !validDate(relationshipStart)) {
-      setError('Usa el formato AAAA-MM-DD para inicio de relación.');
+      showToast('warning', 'Formato inválido', 'Usa AAAA-MM-DD para inicio de relación.');
       return;
     }
     if (firstMet && relationshipStart && relationshipStart < firstMet) {
-      setError('La relación no puede iniciar antes de conocerse.');
+      showToast('warning', 'Revisa las fechas', 'La relación no puede iniciar antes de conocerse.');
       return;
     }
 
@@ -165,24 +333,22 @@ export default function SettingsScreen() {
         first_met_date: firstMet || null,
         relationship_start_date: relationshipStart || null,
       });
-      setMessage('Fechas de pareja actualizadas.');
+      showToast('success', 'Fechas guardadas');
     } catch (err) {
-      setError(getErrorMessage(err));
+      showToast('error', 'Error al guardar', getErrorMessage(err));
     } finally {
       setSaving(false);
     }
   }
 
   async function handleSaveProfiles() {
-    setError(null);
-    setMessage(null);
     for (let i = 0; i < users.length; i++) {
       if (!(names[i] ?? '').trim()) {
-        setError('Los nombres no pueden quedar vacíos.');
+        showToast('warning', 'Falta un nombre', 'Los nombres no pueden quedar vacíos.');
         return;
       }
       if (birthDates[i]?.trim() && !validDate(birthDates[i].trim())) {
-        setError('Usa el formato AAAA-MM-DD para cumpleaños.');
+        showToast('warning', 'Formato inválido', 'Usa AAAA-MM-DD para cumpleaños.');
         return;
       }
     }
@@ -195,32 +361,34 @@ export default function SettingsScreen() {
           birth_date: birthDates[i]?.trim() || null,
         });
       }
-      setMessage('Perfiles actualizados.');
+      showToast('success', 'Perfiles actualizados');
     } catch (err) {
-      setError(getErrorMessage(err));
+      showToast('error', 'Error al guardar', getErrorMessage(err));
     } finally {
       setSaving(false);
     }
   }
 
   async function handleAddCategory() {
-    setError(null);
-    setMessage(null);
     const trimmed = newCategoryName.trim();
     if (!trimmed) return;
+    if (!HEX_PATTERN.test(newCategoryColor)) {
+      showToast('warning', 'Color inválido', 'Usa un código HEX como #FF5C8A.');
+      return;
+    }
 
     setSaving(true);
     try {
       await saveCategory({
         name: trimmed,
         color_hex: newCategoryColor,
-        icon_name: 'heart',
+        icon_name: newCategoryIcon,
         sort_order: categories.length + 1,
       });
       setNewCategoryName('');
-      setMessage(`Categoría «${trimmed}» agregada.`);
+      showToast('success', `Categoría «${trimmed}» agregada`);
     } catch (err) {
-      setError(getErrorMessage(err));
+      showToast('error', 'Error al crear', getErrorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -239,9 +407,9 @@ export default function SettingsScreen() {
             void (async () => {
               try {
                 await deleteCategory(id);
-                setMessage(`Categoría «${name}» eliminada.`);
+                showToast('success', `Categoría «${name}» eliminada`);
               } catch (err) {
-                setError(getErrorMessage(err));
+                showToast('error', 'Error al eliminar', getErrorMessage(err));
               }
             })();
           },
@@ -250,16 +418,24 @@ export default function SettingsScreen() {
     );
   }
 
-  async function handleSyncNow() {
-    setError(null);
-    setMessage(null);
-    await syncNow();
-    await refreshLocalMeta();
-  }
+  const COLOR_FIELD_LABELS: Array<{
+    key: 'primary_color' | 'secondary_color' | 'accent_color' | 'background_color' | 'surface_color';
+    label: string;
+  }> = [
+    { key: 'primary_color', label: 'Principal' },
+    { key: 'secondary_color', label: 'Secundario' },
+    { key: 'accent_color', label: 'Acento' },
+    { key: 'background_color', label: 'Fondo' },
+    { key: 'surface_color', label: 'Tarjetas' },
+  ];
 
   return (
-    <Page contentStyle={{ gap: 18 }}>
-      <View>
+    <Page
+      contentStyle={{ gap: 12 }}
+      refreshing={refreshing}
+      onRefresh={() => void handleRefresh()}
+    >
+      <View style={{ marginBottom: 4 }}>
         <Text
           style={{
             fontSize: 28,
@@ -271,66 +447,109 @@ export default function SettingsScreen() {
           Ajustes
         </Text>
         <Text style={{ color: mutedColor, fontSize: 13 }}>
-          Sincronización, seguridad, apariencia y datos de pareja.
+          Toca cualquier sección para personalizar tu espacio.
         </Text>
       </View>
 
-      {error ? (
-        <View style={{ backgroundColor: '#FEE2E2', borderRadius: 14, padding: 12 }}>
-          <Text style={{ color: '#991B1B', fontSize: 13 }}>{error}</Text>
-        </View>
-      ) : null}
-
-      {message ? (
-        <View style={{ backgroundColor: '#DCFCE7', borderRadius: 14, padding: 12 }}>
-          <Text style={{ color: '#166534', fontSize: 13 }}>{message}</Text>
-        </View>
-      ) : null}
-
-      <SectionCard title="Sincronización offline" surface={theme.surface_color} titleColor={onSurface}>
-        <Text style={{ color: mutedColor, fontSize: 13, lineHeight: 19 }}>
-          {pendingSyncCount === 0
-            ? 'Todo está sincronizado con Supabase.'
-            : `${pendingSyncCount} sesión(es) guardadas localmente esperando conexión.`}
-        </Text>
-        {syncError ? (
-          <Text style={{ color: '#B45309', fontSize: 12 }}>{syncError}</Text>
-        ) : null}
-        <PrimaryButton
-          label={syncing ? 'Sincronizando…' : 'Sincronizar ahora'}
-          onPress={() => void handleSyncNow()}
-          loading={syncing}
-        />
-      </SectionCard>
-
-      {canUseBiometrics ? (
-        <SectionCard title="Privacidad" surface={theme.surface_color} titleColor={onSurface}>
+      {/* 1. PERFIL Y AVATARES */}
+      <AccordionItem
+        icon="person-circle-outline"
+        title="Nosotros y avatares"
+        subtitle={users.map((u) => u.display_name).join(' & ') || 'Perfiles y fotos'}
+        open={openSection === 'profile'}
+        onPress={() => toggle('profile')}
+        surface={theme.surface_color}
+        primary={theme.primary_color}
+        textColor={onSurface}
+        mutedColor={mutedColor}
+      >
+        {users.slice(0, 2).map((user, index) => (
           <View
+            key={user.id}
             style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
+              gap: 10,
+              padding: 12,
+              borderRadius: 16,
+              backgroundColor: theme.background_color,
             }}
           >
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={{ fontWeight: '700', color: onSurface }}>
-                Bloqueo biométrico
-              </Text>
-              <Text style={{ color: mutedColor, fontSize: 12 }}>
-                Pedir huella, rostro o PIN al abrir Velyeli.
-              </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <Avatar
+                avatarUrl={user.avatar_url}
+                name={names[index] || user.display_name}
+                size={56}
+              />
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={{ fontWeight: '800', color: onBackground }}>
+                  {names[index] || user.display_name}
+                </Text>
+                <Pressable
+                  onPress={() => void handlePickAvatar(user.id)}
+                  disabled={uploadingAvatarId === user.id}
+                  style={{
+                    alignSelf: 'flex-start',
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 999,
+                    backgroundColor: theme.primary_color,
+                    opacity: uploadingAvatarId === user.id ? 0.6 : 1,
+                  }}
+                >
+                  <Text style={{ color: onPrimary, fontSize: 12, fontWeight: '700' }}>
+                    {uploadingAvatarId === user.id ? 'Subiendo…' : 'Cambiar foto'}
+                  </Text>
+                </Pressable>
+              </View>
             </View>
-            <Switch
-              value={biometricOn}
-              onValueChange={(value) => void handleToggleBiometric(value)}
-              trackColor={{ false: '#D1D5DB', true: theme.primary_color }}
+
+            <Field
+              label="Nombre"
+              value={names[index] ?? ''}
+              onChangeText={(value) =>
+                setNames((prev) => {
+                  const next = [...prev];
+                  next[index] = value;
+                  return next;
+                })
+              }
+            />
+            <Field
+              label="Cumpleaños"
+              value={birthDates[index] ?? ''}
+              onChangeText={(value) =>
+                setBirthDates((prev) => {
+                  const next = [...prev];
+                  next[index] = value;
+                  return next;
+                })
+              }
+              placeholder="AAAA-MM-DD"
+              keyboardType="numbers-and-punctuation"
+              autoCapitalize="none"
             />
           </View>
-        </SectionCard>
-      ) : null}
+        ))}
+        <PrimaryButton
+          label="Guardar perfiles"
+          onPress={() => void handleSaveProfiles()}
+          loading={saving}
+        />
+      </AccordionItem>
 
-      <SectionCard title="Apariencia" surface={theme.surface_color} titleColor={onSurface}>
+      {/* 2. APARIENCIA Y TEMAS */}
+      <AccordionItem
+        icon="color-palette-outline"
+        title="Apariencia y temas"
+        subtitle={`${theme.name} · ${
+          settings?.theme_mode === 'MANUAL' ? 'Tema fijo' : 'Automático por mes'
+        }`}
+        open={openSection === 'appearance'}
+        onPress={() => toggle('appearance')}
+        surface={theme.surface_color}
+        primary={theme.primary_color}
+        textColor={onSurface}
+        mutedColor={mutedColor}
+      >
         <View style={{ flexDirection: 'row', gap: 10 }}>
           <Pressable
             onPress={() => void handleThemeMode('AUTO_MONTHLY')}
@@ -420,77 +639,282 @@ export default function SettingsScreen() {
                 >
                   {item.name}
                 </Text>
+                {item.is_custom ? (
+                  <Pressable
+                    onPress={() => confirmDeleteTheme(item.id, item.name)}
+                    hitSlop={8}
+                  >
+                    <Ionicons
+                      name="close-circle"
+                      size={15}
+                      color={getContrastTextColor(item.background_color)}
+                    />
+                  </Pressable>
+                ) : null}
               </Pressable>
             );
           })}
         </View>
-      </SectionCard>
 
-      <SectionCard title="Nuestras fechas" surface={theme.surface_color} titleColor={onSurface}>
-        <Field
-          label="El día que nos conocimos"
-          value={firstMet}
-          onChangeText={setFirstMet}
-          placeholder="AAAA-MM-DD"
-          keyboardType="numbers-and-punctuation"
-          autoCapitalize="none"
-        />
-        <Field
-          label="Inicio de la relación"
-          value={relationshipStart}
-          onChangeText={setRelationshipStart}
-          placeholder="AAAA-MM-DD"
-          keyboardType="numbers-and-punctuation"
-          autoCapitalize="none"
-        />
-        <PrimaryButton
-          label="Guardar fechas"
-          onPress={() => void handleSaveDates()}
-          loading={saving}
-        />
-      </SectionCard>
-
-      <SectionCard title="Nosotros" surface={theme.surface_color} titleColor={onSurface}>
-        {users.slice(0, 2).map((user, index) => (
-          <View key={user.id} style={{ gap: 8 }}>
-            <Text style={{ fontSize: 12, fontWeight: '700', color: mutedColor }}>
-              {user.email}
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Pressable
+            onPress={() => setShowThemeCreator((v) => !v)}
+            style={{
+              flex: 1,
+              paddingVertical: 10,
+              borderRadius: 12,
+              borderWidth: 1.5,
+              borderColor: theme.primary_color,
+              alignItems: 'center',
+            }}
+          >
+            <Text style={{ color: theme.primary_color, fontWeight: '700', fontSize: 13 }}>
+              {showThemeCreator ? 'Cerrar creador' : '+ Crear tema'}
             </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setShowMonthlyAssign((v) => !v)}
+            style={{
+              flex: 1,
+              paddingVertical: 10,
+              borderRadius: 12,
+              backgroundColor: theme.background_color,
+              alignItems: 'center',
+            }}
+          >
+            <Text style={{ color: onBackground, fontWeight: '700', fontSize: 13 }}>
+              {showMonthlyAssign ? 'Ocultar meses' : 'Asignar por mes'}
+            </Text>
+          </Pressable>
+        </View>
+
+        {showThemeCreator ? (
+          <View
+            style={{
+              gap: 12,
+              padding: 14,
+              borderRadius: 16,
+              backgroundColor: theme.background_color,
+            }}
+          >
             <Field
-              label="Nombre"
-              value={names[index] ?? ''}
-              onChangeText={(value) =>
-                setNames((prev) => {
-                  const next = [...prev];
-                  next[index] = value;
-                  return next;
-                })
-              }
+              label="Nombre del tema"
+              value={draftTheme.name}
+              onChangeText={(name) => setDraftTheme((d) => ({ ...d, name }))}
+              placeholder="Noche de café, Rosa pastel..."
+              maxLength={40}
             />
-            <Field
-              label="Cumpleaños"
-              value={birthDates[index] ?? ''}
+
+            <View
+              style={{
+                backgroundColor: draftTheme.background_color,
+                borderRadius: 14,
+                padding: 14,
+                gap: 8,
+                borderWidth: 1,
+                borderColor: 'rgba(15,23,42,0.08)',
+              }}
+            >
+              <View
+                style={{
+                  backgroundColor: draftTheme.surface_color,
+                  borderRadius: 12,
+                  padding: 12,
+                  gap: 6,
+                }}
+              >
+                <Text
+                  style={{
+                    fontWeight: '800',
+                    color: getContrastTextColor(draftTheme.surface_color),
+                  }}
+                >
+                  {draftTheme.name || 'Vista previa'}
+                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <View
+                    style={{
+                      backgroundColor: draftTheme.primary_color,
+                      paddingHorizontal: 12,
+                      paddingVertical: 6,
+                      borderRadius: 8,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: getContrastTextColor(draftTheme.primary_color),
+                        fontSize: 12,
+                        fontWeight: '700',
+                      }}
+                    >
+                      Botón
+                    </Text>
+                  </View>
+                  <View
+                    style={{
+                      width: 12,
+                      height: 12,
+                      borderRadius: 6,
+                      backgroundColor: draftTheme.secondary_color,
+                    }}
+                  />
+                  <View
+                    style={{
+                      width: 12,
+                      height: 12,
+                      borderRadius: 6,
+                      backgroundColor: draftTheme.accent_color,
+                    }}
+                  />
+                </View>
+              </View>
+            </View>
+
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {COLOR_FIELD_LABELS.map((field) => {
+                const isActive = activeColorField === field.key;
+                return (
+                  <Pressable
+                    key={field.key}
+                    onPress={() => setActiveColorField(field.key)}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 6,
+                      paddingHorizontal: 10,
+                      paddingVertical: 7,
+                      borderRadius: 999,
+                      borderWidth: isActive ? 2 : 1,
+                      borderColor: isActive ? theme.primary_color : '#D1D5DB',
+                      backgroundColor: theme.surface_color,
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: 12,
+                        height: 12,
+                        borderRadius: 6,
+                        backgroundColor: draftTheme[field.key],
+                        borderWidth: 1,
+                        borderColor: '#CBD5E1',
+                      }}
+                    />
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: onSurface }}>
+                      {field.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {COLOR_SWATCHES.map((hex) => (
+                <Pressable
+                  key={hex}
+                  onPress={() =>
+                    setDraftTheme((d) => ({ ...d, [activeColorField]: hex }))
+                  }
+                  style={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: 14,
+                    backgroundColor: hex,
+                    borderWidth: draftTheme[activeColorField].toUpperCase() === hex ? 3 : 1,
+                    borderColor:
+                      draftTheme[activeColorField].toUpperCase() === hex
+                        ? theme.primary_color
+                        : '#CBD5E1',
+                  }}
+                />
+              ))}
+            </View>
+
+            <TextInput
+              value={draftTheme[activeColorField]}
               onChangeText={(value) =>
-                setBirthDates((prev) => {
-                  const next = [...prev];
-                  next[index] = value;
-                  return next;
-                })
+                setDraftTheme((d) => ({ ...d, [activeColorField]: value }))
               }
-              placeholder="AAAA-MM-DD"
-              keyboardType="numbers-and-punctuation"
-              autoCapitalize="none"
+              placeholder="#FF5C8A"
+              autoCapitalize="characters"
+              style={{
+                backgroundColor: theme.surface_color,
+                borderWidth: 1,
+                borderColor: '#E5E7EB',
+                borderRadius: 12,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                color: onSurface,
+                fontSize: 14,
+                fontWeight: '600',
+              }}
+            />
+
+            <PrimaryButton
+              label="Guardar y activar tema"
+              onPress={() => void handleCreateTheme()}
+              loading={saving}
             />
           </View>
-        ))}
-        <PrimaryButton
-          label="Guardar perfiles"
-          onPress={() => void handleSaveProfiles()}
-          loading={saving}
-        />
-      </SectionCard>
+        ) : null}
 
-      <SectionCard title="Categorías" surface={theme.surface_color} titleColor={onSurface}>
+        {showMonthlyAssign ? (
+          <View style={{ gap: 6 }}>
+            <Text style={{ fontSize: 12, color: mutedColor }}>
+              Toca un mes para rotar su paleta automática:
+            </Text>
+            {monthly.map((link) => {
+              const assigned = themes.find((t) => t.id === link.theme_id);
+              return (
+                <Pressable
+                  key={link.month_number}
+                  onPress={() =>
+                    void handleCycleMonthTheme(link.month_number, link.theme_id)
+                  }
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    paddingVertical: 9,
+                    paddingHorizontal: 12,
+                    borderRadius: 12,
+                    backgroundColor: theme.background_color,
+                  }}
+                >
+                  <Text style={{ fontWeight: '700', color: onBackground }}>
+                    {monthName(link.month_number)}
+                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <View
+                      style={{
+                        width: 10,
+                        height: 10,
+                        borderRadius: 5,
+                        backgroundColor: assigned?.primary_color ?? '#94A3B8',
+                      }}
+                    />
+                    <Text style={{ fontSize: 13, fontWeight: '600', color: mutedColor }}>
+                      {assigned?.name ?? 'Sin tema'}
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+      </AccordionItem>
+
+      {/* 3. CATEGORÍAS E ÍCONOS */}
+      <AccordionItem
+        icon="pricetags-outline"
+        title="Categorías e íconos"
+        subtitle={`${categories.length} categoría(s) disponibles`}
+        open={openSection === 'categories'}
+        onPress={() => toggle('categories')}
+        surface={theme.surface_color}
+        primary={theme.primary_color}
+        textColor={onSurface}
+        mutedColor={mutedColor}
+      >
         <View style={{ gap: 8 }}>
           {categories.map((cat) => (
             <View
@@ -505,12 +929,20 @@ export default function SettingsScreen() {
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <View
                   style={{
-                    width: 12,
-                    height: 12,
-                    borderRadius: 6,
-                    backgroundColor: cat.color_hex,
+                    width: 30,
+                    height: 30,
+                    borderRadius: 10,
+                    backgroundColor: `${cat.color_hex}22`,
+                    alignItems: 'center',
+                    justifyContent: 'center',
                   }}
-                />
+                >
+                  <Ionicons
+                    name={resolveCategoryIcon(cat.icon_name)}
+                    size={16}
+                    color={cat.color_hex}
+                  />
+                </View>
                 <Text style={{ fontWeight: '600', color: onSurface }}>
                   {cat.name}
                 </Text>
@@ -535,11 +967,51 @@ export default function SettingsScreen() {
           label="Nueva categoría"
           value={newCategoryName}
           onChangeText={setNewCategoryName}
-          placeholder="Ej. Cine, Viaje, Café..."
+          placeholder="Ej. Cine, Café, Viaje..."
         />
 
+        <Text style={{ fontSize: 12, fontWeight: '700', color: mutedColor }}>
+          Elige un ícono (aparecerá en el calendario)
+        </Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {CATEGORY_ICONS.map((opt) => {
+            const selected = newCategoryIcon === opt.key;
+            return (
+              <Pressable
+                key={opt.key}
+                onPress={() => setNewCategoryIcon(opt.key)}
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 12,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: selected
+                    ? newCategoryColor
+                    : theme.background_color,
+                  borderWidth: selected ? 0 : 1,
+                  borderColor: 'rgba(15,23,42,0.08)',
+                }}
+              >
+                <Ionicons
+                  name={opt.ionicon}
+                  size={20}
+                  color={
+                    selected
+                      ? getContrastTextColor(newCategoryColor)
+                      : newCategoryColor
+                  }
+                />
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Text style={{ fontSize: 12, fontWeight: '700', color: mutedColor }}>
+          Color
+        </Text>
         <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-          {COLOR_PRESETS.map((hex) => (
+          {COLOR_SWATCHES.slice(0, 14).map((hex) => (
             <Pressable
               key={hex}
               onPress={() => setNewCategoryColor(hex)}
@@ -561,54 +1033,208 @@ export default function SettingsScreen() {
           onPress={() => void handleAddCategory()}
           disabled={!newCategoryName.trim() || saving}
         />
-      </SectionCard>
+      </AccordionItem>
 
-      <SectionCard title="Cuenta" surface={theme.surface_color} titleColor={onSurface}>
+      {/* 4. NUESTRAS FECHAS */}
+      <AccordionItem
+        icon="calendar-outline"
+        title="Nuestras fechas"
+        subtitle={
+          relationshipStart
+            ? `Novios desde ${relationshipStart}`
+            : 'Cuándo se conocieron y aniversario'
+        }
+        open={openSection === 'dates'}
+        onPress={() => toggle('dates')}
+        surface={theme.surface_color}
+        primary={theme.primary_color}
+        textColor={onSurface}
+        mutedColor={mutedColor}
+      >
+        <Field
+          label="El día que nos conocimos"
+          value={firstMet}
+          onChangeText={setFirstMet}
+          placeholder="AAAA-MM-DD"
+          keyboardType="numbers-and-punctuation"
+          autoCapitalize="none"
+        />
+        <Field
+          label="Inicio de la relación"
+          value={relationshipStart}
+          onChangeText={setRelationshipStart}
+          placeholder="AAAA-MM-DD"
+          keyboardType="numbers-and-punctuation"
+          autoCapitalize="none"
+        />
+        <PrimaryButton
+          label="Guardar fechas"
+          onPress={() => void handleSaveDates()}
+          loading={saving}
+        />
+      </AccordionItem>
+
+      {/* 5. PRIVACIDAD */}
+      {canUseBiometrics ? (
+        <AccordionItem
+          icon="finger-print-outline"
+          title="Privacidad"
+          subtitle={biometricOn ? 'Bloqueo biométrico activo' : 'Desactivado'}
+          open={openSection === 'privacy'}
+          onPress={() => toggle('privacy')}
+          surface={theme.surface_color}
+          primary={theme.primary_color}
+          textColor={onSurface}
+          mutedColor={mutedColor}
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+            }}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ fontWeight: '700', color: onSurface }}>
+                Bloqueo biométrico
+              </Text>
+              <Text style={{ color: mutedColor, fontSize: 12 }}>
+                Pedir huella, rostro o PIN al abrir Velyeli.
+              </Text>
+            </View>
+            <Switch
+              value={biometricOn}
+              onValueChange={(value) => void handleToggleBiometric(value)}
+              trackColor={{ false: '#D1D5DB', true: theme.primary_color }}
+            />
+          </View>
+        </AccordionItem>
+      ) : null}
+
+      {/* 6. CUENTA Y SINCRONIZACIÓN */}
+      <AccordionItem
+        icon="shield-checkmark-outline"
+        title="Cuenta y sincronización"
+        subtitle={
+          pendingSyncCount === 0
+            ? currentUser?.email ?? 'Sincronizado'
+            : `${pendingSyncCount} pendiente(s) por subir`
+        }
+        open={openSection === 'account'}
+        onPress={() => toggle('account')}
+        surface={theme.surface_color}
+        primary={theme.primary_color}
+        textColor={onSurface}
+        mutedColor={mutedColor}
+      >
         <Text style={{ color: mutedColor, fontSize: 13 }}>
-          Sesión iniciada como {currentUser?.email ?? 'usuario autorizado'}
+          {pendingSyncCount === 0
+            ? 'Todo está sincronizado. Desliza hacia abajo en cualquier pantalla para actualizar.'
+            : `${pendingSyncCount} sesión(es) guardadas localmente esperando conexión.`}
+        </Text>
+        <Text style={{ color: mutedColor, fontSize: 12 }}>
+          Cuenta: {currentUser?.email ?? 'usuario autorizado'}
         </Text>
         <PrimaryButton
           label="Cerrar sesión"
           variant="danger"
           onPress={() => void signOut()}
         />
-      </SectionCard>
+      </AccordionItem>
     </Page>
   );
 }
 
-function SectionCard({
+function AccordionItem({
+  icon,
   title,
+  subtitle,
+  open,
+  onPress,
   surface,
-  titleColor,
+  primary,
+  textColor,
+  mutedColor,
   children,
 }: {
+  icon: keyof typeof Ionicons.glyphMap;
   title: string;
+  subtitle: string;
+  open: boolean;
+  onPress: () => void;
   surface: string;
-  titleColor: string;
+  primary: string;
+  textColor: string;
+  mutedColor: string;
   children: React.ReactNode;
 }) {
   return (
-    <FadeSlide
-      delay={70}
+    <View
       style={{
         backgroundColor: surface,
         borderRadius: 20,
-        padding: 16,
-        gap: 12,
         borderWidth: 1,
-        borderColor: 'rgba(15, 23, 42, 0.06)',
+        borderColor: open ? `${primary}55` : 'rgba(15, 23, 42, 0.06)',
         shadowColor: '#0F172A',
         shadowOpacity: 0.05,
         shadowRadius: 12,
         shadowOffset: { width: 0, height: 4 },
         elevation: 2,
+        overflow: 'hidden',
       }}
     >
-      <Text style={{ fontSize: 16, fontWeight: '800', color: titleColor }}>
-        {title}
-      </Text>
-      {children}
-    </FadeSlide>
+      <Pressable
+        onPress={onPress}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 12,
+          padding: 16,
+        }}
+      >
+        <View
+          style={{
+            width: 38,
+            height: 38,
+            borderRadius: 12,
+            backgroundColor: `${primary}18`,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Ionicons name={icon} size={20} color={primary} />
+        </View>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ fontSize: 15, fontWeight: '800', color: textColor }}>
+            {title}
+          </Text>
+          <Text numberOfLines={1} style={{ fontSize: 12, color: mutedColor }}>
+            {subtitle}
+          </Text>
+        </View>
+        <Ionicons
+          name={open ? 'chevron-up' : 'chevron-down'}
+          size={20}
+          color={mutedColor}
+        />
+      </Pressable>
+
+      {open ? (
+        <Animated.View
+          entering={FadeIn.duration(200)}
+          style={{
+            paddingHorizontal: 16,
+            paddingBottom: 16,
+            gap: 12,
+            borderTopWidth: 1,
+            borderTopColor: 'rgba(15, 23, 42, 0.06)',
+            paddingTop: 14,
+          }}
+        >
+          {children}
+        </Animated.View>
+      ) : null}
+    </View>
   );
 }

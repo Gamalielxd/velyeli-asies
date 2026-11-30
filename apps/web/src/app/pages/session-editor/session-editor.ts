@@ -87,7 +87,7 @@ import {
 
       <label class="switch">
         <input type="checkbox" name="intimacy" [(ngModel)]="form.hadIntimacy" />
-        Marcar momento especial
+        Amorcito
       </label>
 
       <div class="row actions">

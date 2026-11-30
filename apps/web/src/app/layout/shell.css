@@ -51,13 +51,35 @@
   font-size: 0.84rem;
 }
 
-.name {
-  padding: 5px 11px;
+.who-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px 4px 4px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--color-surface) 80%, transparent);
+  text-decoration: none;
+  color: inherit;
+  background: color-mix(in srgb, var(--color-surface) 84%, transparent);
   border: 1px solid var(--border-subtle);
-  font-weight: 600;
+  font-weight: 700;
   font-size: 0.78rem;
+}
+
+.mini-avatar,
+.mini-avatar-fallback {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.mini-avatar-fallback {
+  display: grid;
+  place-items: center;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-size: 0.74rem;
+  font-weight: 800;
 }
 
 .link {

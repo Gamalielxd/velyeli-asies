@@ -159,6 +159,7 @@ interface SessionRow {
   sync_status: LocalSession['sync_status'];
   category_name?: string | null;
   category_color?: string | null;
+  category_icon?: string | null;
 }
 
 function mapSession(row: SessionRow): LocalSession {
@@ -169,7 +170,7 @@ function mapSession(row: SessionRow): LocalSession {
 }
 
 const SESSION_SELECT = `
-  select s.*, c.name as category_name, c.color_hex as category_color
+  select s.*, c.name as category_name, c.color_hex as category_color, c.icon_name as category_icon
   from sessions s
   left join categories c on c.id = s.category_id
 `;

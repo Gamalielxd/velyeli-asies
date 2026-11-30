@@ -1,6 +1,7 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
+import { TopToast } from '../components/TopToast';
 import { AppProvider, useApp } from '../lib/app-context';
 import { getContrastTextColor } from '../lib/theme';
 
@@ -13,7 +14,7 @@ export default function RootLayout() {
 }
 
 function RootNavigator() {
-  const { theme } = useApp();
+  const { theme, toast, dismissToast } = useApp();
   const lightStatusBar = getContrastTextColor(theme.background_color) === '#FFFFFF';
 
   return (
@@ -26,6 +27,7 @@ function RootNavigator() {
           animation: 'fade',
         }}
       />
+      <TopToast toast={toast} onDismiss={dismissToast} />
     </View>
   );
 }

@@ -44,6 +44,12 @@
       "expo-sqlite",
       "expo-background-task",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "Velyeli necesita acceso a tus fotos para subir recuerdos y tu foto de perfil."
+        }
+      ],
+      [
         "expo-local-authentication",
         {
           "faceIDPermission": "Velyeli usa Face ID para proteger su diario privado."

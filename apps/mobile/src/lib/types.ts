@@ -109,6 +109,7 @@ export interface AppSettings {
 export interface LocalSession extends Session {
   category_name?: string | null;
   category_color?: string | null;
+  category_icon?: string | null;
   sync_status: SyncStatus;
 }
 

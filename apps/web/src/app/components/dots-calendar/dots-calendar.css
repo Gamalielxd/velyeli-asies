@@ -87,13 +87,18 @@
 .dots {
   display: flex;
   gap: 2px;
-  height: 6px;
+  height: 14px;
   align-items: center;
+  justify-content: center;
 }
 
-.dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  display: block;
+.dot-icon {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
 }

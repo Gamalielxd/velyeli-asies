@@ -1,3 +1,131 @@
+.accordion {
+  padding: 0;
+  overflow: hidden;
+}
+
+.accordion.open {
+  border-color: color-mix(in srgb, var(--color-primary) 34%, transparent);
+}
+
+.acc-head {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 16px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.acc-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.acc-text strong {
+  font-size: 0.98rem;
+}
+
+.chev {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  color: var(--color-primary);
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.acc-body {
+  padding: 0 18px 18px;
+  border-top: 1px solid color-mix(in srgb, var(--color-on-surface) 7%, transparent);
+  padding-top: 14px;
+  animation: fadeUp 0.22s var(--ease-spring) both;
+}
+
+.avatar-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.avatar-img,
+.avatar-fallback {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--color-primary);
+  flex-shrink: 0;
+}
+
+.avatar-fallback {
+  display: grid;
+  place-items: center;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-weight: 800;
+  font-size: 1.2rem;
+}
+
+.upload-label {
+  position: relative;
+  overflow: hidden;
+  padding: 8px 12px;
+  font-size: 0.78rem;
+}
+
+.upload-label input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.cat-badge {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.icon-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.icon-pick {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--color-on-surface) 12%, transparent);
+  background: var(--color-surface);
+  color: var(--pick-color, var(--color-primary));
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.15s var(--ease-spring), background-color 0.2s ease;
+}
+
+.icon-pick.on {
+  background: var(--pick-color, var(--color-primary));
+  color: #ffffff;
+  border-color: transparent;
+  transform: scale(1.06);
+}
+
 .person {
   background: color-mix(in srgb, var(--color-primary) 6%, transparent);
   border-radius: 14px;

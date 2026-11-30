@@ -30,6 +30,8 @@ import {
 import { isSupabaseConfigured, supabase } from './supabase';
 import { syncAll } from './sync';
 import { resolveActiveTheme } from './theme';
+import { uploadAssetToDrive, type PickedMediaAsset } from './media';
+import type { ToastKind, ToastNotice } from '../components/TopToast';
 import { updateTimerWidget } from '../widgets/VelyeliWidget';
 import {
   AllowedUser,
@@ -80,13 +82,29 @@ interface AppContextValue {
   partner: AllowedUser | null;
   syncing: boolean;
   syncError: string | null;
+  lastSyncedAt: string | null;
+  accessToken: string;
+  toast: ToastNotice | null;
+  showToast: (kind: ToastKind, title: string, message?: string) => void;
+  dismissToast: () => void;
   timerTick: number;
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
-  syncNow: () => Promise<void>;
+  syncNow: (opts?: { notify?: boolean }) => Promise<void>;
   completeOnboarding: (payload: OnboardingPayload) => Promise<void>;
   updateSettings: (patch: SettingsPatch) => Promise<void>;
   updateUser: (id: string, patch: Partial<AllowedUser>) => Promise<void>;
+  uploadUserAvatar: (userId: string, asset: PickedMediaAsset) => Promise<void>;
+  createTheme: (input: {
+    name: string;
+    primary_color: string;
+    secondary_color: string;
+    accent_color: string;
+    background_color: string;
+    surface_color: string;
+  }) => Promise<Theme>;
+  deleteTheme: (id: string) => Promise<void>;
+  assignMonthlyTheme: (monthNumber: number, themeId: string) => Promise<void>;
   createManualSession: (input: {
     category_id: string | null;
     title: string | null;
@@ -132,8 +150,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [importantDates, setImportantDates] = useState<ImportantDate[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastNotice | null>(null);
   const [timerTick, setTimerTick] = useState(0);
   const hydratedFor = useRef<string | null>(null);
+
+  const showToast = useCallback(
+    (kind: ToastKind, title: string, message?: string) => {
+      setToast({ id: Date.now() + Math.random(), kind, title, message });
+    },
+    [],
+  );
+
+  const dismissToast = useCallback(() => {
+    setToast(null);
+  }, []);
 
   const applySnapshot = useCallback((snapshot: CacheSnapshot) => {
     setSettings(snapshot.settings);
@@ -148,18 +179,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     applySnapshot(await loadCache());
   }, [applySnapshot]);
 
-  const syncNow = useCallback(async () => {
-    setSyncing(true);
-    setSyncError(null);
-    try {
-      await syncAll();
-      await refreshCache();
-    } catch (error) {
-      setSyncError(getErrorMessage(error));
-    } finally {
-      setSyncing(false);
-    }
-  }, [refreshCache]);
+  const syncNow = useCallback(
+    async (opts?: { notify?: boolean }) => {
+      setSyncing(true);
+      setSyncError(null);
+      try {
+        const res = await syncAll();
+        await refreshCache();
+        setLastSyncedAt(res.at);
+        if (opts?.notify) {
+          showToast('success', 'Sincronizado', 'Todo está al día.');
+        }
+      } catch (error) {
+        const msg = getErrorMessage(error);
+        setSyncError(msg);
+        showToast(
+          'warning',
+          msg.toLowerCase().includes('conexión') ? 'Sin conexión' : 'Sin sincronizar',
+          'Modo sin conexión activo. Tus cambios se guardan en el teléfono.',
+        );
+      } finally {
+        setSyncing(false);
+      }
+    },
+    [refreshCache, showToast],
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -247,15 +291,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       try {
-        await syncAll();
+        const res = await syncAll();
         await refreshCache();
+        setLastSyncedAt(res.at);
       } catch (error) {
-        setSyncError(getErrorMessage(error));
+        const msg = getErrorMessage(error);
+        setSyncError(msg);
+        showToast(
+          'warning',
+          msg.toLowerCase().includes('conexión') ? 'Sin conexión' : 'Sin conexión a la nube',
+          'Usando tus datos guardados en el teléfono.',
+        );
       } finally {
         setLoading(false);
       }
     })();
-  }, [ready, session, refreshCache]);
+  }, [ready, session, refreshCache, showToast]);
 
   useEffect(() => {
     if (!ready || isExpoGo) return;
@@ -618,6 +669,68 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [syncNow],
   );
 
+  const uploadUserAvatar = useCallback(
+    async (userId: string, asset: PickedMediaAsset) => {
+      const uploaded = await uploadAssetToDrive(asset, `avatar-${userId}`);
+      await updateUser(userId, { avatar_url: `drive:${uploaded.driveFileId}` });
+    },
+    [updateUser],
+  );
+
+  const createTheme = useCallback(
+    async (input: {
+      name: string;
+      primary_color: string;
+      secondary_color: string;
+      accent_color: string;
+      background_color: string;
+      surface_color: string;
+    }) => {
+      const { data, error } = await supabase
+        .from('themes')
+        .insert({ ...input, is_custom: true })
+        .select()
+        .single<Theme>();
+      if (error) throw error;
+      await updateSettings({ theme_mode: 'MANUAL', active_theme_id: data.id });
+      await updateTimerWidget();
+      return data;
+    },
+    [updateSettings],
+  );
+
+  const deleteTheme = useCallback(
+    async (id: string) => {
+      const { error } = await supabase
+        .from('themes')
+        .update({ deleted_at: new Date().toISOString() })
+        .eq('id', id);
+      if (error) throw error;
+      if (settings?.active_theme_id === id) {
+        await updateSettings({ theme_mode: 'AUTO_MONTHLY', active_theme_id: null });
+      } else {
+        await syncNow();
+      }
+      await updateTimerWidget();
+    },
+    [settings, syncNow, updateSettings],
+  );
+
+  const assignMonthlyTheme = useCallback(
+    async (monthNumber: number, themeId: string) => {
+      const { error } = await supabase
+        .from('monthly_themes')
+        .update({ theme_id: themeId })
+        .eq('month_number', monthNumber);
+      if (error) throw error;
+      await syncNow();
+      await updateTimerWidget();
+    },
+    [syncNow],
+  );
+
+  const accessToken = session?.access_token ?? '';
+
   const theme = useMemo(
     () => resolveActiveTheme(settings, themes, monthly, DEFAULT_THEME),
     [settings, themes, monthly],
@@ -647,6 +760,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       partner,
       syncing,
       syncError,
+      lastSyncedAt,
+      accessToken,
+      toast,
+      showToast,
+      dismissToast,
       timerTick,
       signIn,
       signOut,
@@ -654,6 +772,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       completeOnboarding,
       updateSettings,
       updateUser,
+      uploadUserAvatar,
+      createTheme,
+      deleteTheme,
+      assignMonthlyTheme,
       createManualSession,
       saveSessionDetails,
       deleteSession,
@@ -676,6 +798,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       partner,
       syncing,
       syncError,
+      lastSyncedAt,
+      accessToken,
+      toast,
+      showToast,
+      dismissToast,
       timerTick,
       signIn,
       signOut,
@@ -683,6 +810,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       completeOnboarding,
       updateSettings,
       updateUser,
+      uploadUserAvatar,
+      createTheme,
+      deleteTheme,
+      assignMonthlyTheme,
       createManualSession,
       saveSessionDetails,
       deleteSession,

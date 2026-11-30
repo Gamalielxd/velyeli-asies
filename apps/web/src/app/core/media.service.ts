@@ -70,6 +70,45 @@ export class MediaService {
     return item;
   }
 
+  async uploadAvatar(userId: string, file: File): Promise<string> {
+    const { data, error } = await this.supabase.functions.invoke(
+      'drive-upload-url',
+      {
+        body: {
+          fileName: `avatar-${userId}-${Date.now()}-${file.name}`,
+          mimeType: file.type || 'image/jpeg',
+          fileSize: file.size,
+        },
+      },
+    );
+    if (error) throw error;
+    const uploadUrl = (data as { uploadUrl?: string } | null)?.uploadUrl;
+    if (!uploadUrl) throw new Error('No se pudo obtener la URL de subida');
+
+    const uploadRes = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': file.type || 'image/jpeg' },
+      body: file,
+    });
+    if (!uploadRes.ok) {
+      throw new Error('Falló la subida del avatar a Google Drive');
+    }
+
+    const uploaded = (await uploadRes.json()) as { id?: string };
+    if (!uploaded.id) throw new Error('Google Drive no devolvió el file id');
+    return `drive:${uploaded.id}`;
+  }
+
+  async resolveAvatarUrl(avatarUrl: string | null | undefined): Promise<string | null> {
+    if (!avatarUrl) return null;
+    if (avatarUrl.startsWith('drive:')) {
+      const fileId = avatarUrl.slice(6).trim();
+      if (!fileId) return null;
+      return this.urlFor(fileId);
+    }
+    return avatarUrl;
+  }
+
   async urlFor(driveFileId: string): Promise<string> {
     const token = await this.auth.accessToken();
     return `${environment.supabaseUrl}/functions/v1/drive-media?fileId=${encodeURIComponent(

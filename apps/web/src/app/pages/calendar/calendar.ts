@@ -11,6 +11,7 @@ import { SessionsService } from '../../core/sessions.service';
 import { CategoriesService } from '../../core/categories.service';
 import { ImportantDatesService } from '../../core/important-dates.service';
 import { Session } from '../../core/models';
+import { categoryIconPath } from '../../core/category-icons';
 import { formatHours, monthName } from '../../core/date.utils';
 
 @Component({
@@ -53,7 +54,20 @@ import { formatHours, monthName } from '../../core/date.utils';
     <section class="legend">
       @for (category of categories.categories(); track category.id) {
         <span class="chip">
-          <span class="dot" [style.background]="category.color_hex"></span>
+          <svg
+            viewBox="0 0 24 24"
+            width="13"
+            height="13"
+            fill="none"
+            [style.color]="category.color_hex"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path [attr.d]="iconPath(category.icon_name)" />
+          </svg>
           {{ category.name }}
         </span>
       }
@@ -149,6 +163,7 @@ export class CalendarPage {
 
   readonly monthName = monthName;
   readonly formatHours = formatHours;
+  readonly iconPath = categoryIconPath;
 
   private async load(): Promise<void> {
     this.error.set(null);

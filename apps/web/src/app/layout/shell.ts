@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, effect, inject, signal } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { SettingsService } from '../core/settings.service';
 import { AuthService } from '../core/auth.service';
@@ -6,6 +6,7 @@ import { CategoriesService } from '../core/categories.service';
 import { ThemesService } from '../core/themes.service';
 import { SessionsService } from '../core/sessions.service';
 import { ImportantDatesService } from '../core/important-dates.service';
+import { MediaService } from '../core/media.service';
 
 @Component({
   selector: 'app-shell',
@@ -19,7 +20,14 @@ import { ImportantDatesService } from '../core/important-dates.service';
         </a>
         <div class="who">
           @if (settings.currentUser(); as me) {
-            <span class="name">Sesión: {{ me.display_name }}</span>
+            <a class="who-pill" routerLink="/settings">
+              @if (avatarUrl(); as src) {
+                <img class="mini-avatar" [src]="src" [alt]="me.display_name" />
+              } @else {
+                <span class="mini-avatar-fallback">{{ me.display_name.slice(0, 1) }}</span>
+              }
+              <span class="name-text">{{ me.display_name }}</span>
+            </a>
           }
           <button type="button" class="link" (click)="signOut()">Salir</button>
         </div>
@@ -66,12 +74,22 @@ export class Shell {
   private readonly themes = inject(ThemesService);
   private readonly sessions = inject(SessionsService);
   private readonly importantDates = inject(ImportantDatesService);
+  private readonly media = inject(MediaService);
   private readonly router = inject(Router);
 
   readonly error = signal<string | null>(null);
+  readonly avatarUrl = signal<string | null>(null);
 
   constructor() {
     void this.bootstrap();
+    effect(() => {
+      const raw = this.settings.currentUser()?.avatar_url;
+      if (!raw) {
+        this.avatarUrl.set(null);
+        return;
+      }
+      void this.media.resolveAvatarUrl(raw).then((url) => this.avatarUrl.set(url));
+    });
   }
 
   private async bootstrap(): Promise<void> {

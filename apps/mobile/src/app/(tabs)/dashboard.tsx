@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { Avatar } from '../../components/Avatar';
 import { FadeSlide, LivePulseDot, ScalePressable } from '../../components/Motion';
 import { Page } from '../../components/Page';
 import { PrimaryButton } from '../../components/PrimaryButton';
@@ -38,11 +39,12 @@ export default function DashboardScreen() {
     importantDates,
     theme,
     currentUser,
-    partner,
     syncing,
     syncError,
+    lastSyncedAt,
     timerTick,
     syncNow,
+    showToast,
   } = useApp();
 
   const [active, setActive] = useState<LocalSession | null>(null);
@@ -50,7 +52,7 @@ export default function DashboardScreen() {
   const [monthSessions, setMonthSessions] = useState<LocalSession[]>([]);
   const [justStoppedId, setJustStoppedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   const loadLocal = useCallback(async () => {
@@ -81,6 +83,16 @@ export default function DashboardScreen() {
     const interval = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(interval);
   }, [active]);
+
+  const handlePullRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await syncNow({ notify: true });
+      await loadLocal();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [syncNow, loadLocal]);
 
   const elapsedSeconds = useMemo(() => {
     if (!active) return 0;
@@ -141,9 +153,10 @@ export default function DashboardScreen() {
   const onBackground = getContrastTextColor(theme.background_color);
   const mutedColor = onSurface === '#FFFFFF' ? '#D1D5DB' : '#6B7280';
 
+  const isSynced = Boolean(lastSyncedAt) && !syncError;
+
   async function handleToggleTimer() {
     setBusy(true);
-    setError(null);
     setJustStoppedId(null);
     try {
       if (active) {
@@ -159,14 +172,18 @@ export default function DashboardScreen() {
       await loadLocal();
       void syncNow();
     } catch (toggleError) {
-      setError(getErrorMessage(toggleError));
+      showToast('error', 'No se pudo actualizar', getErrorMessage(toggleError));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Page contentStyle={{ gap: 18 }}>
+    <Page
+      contentStyle={{ gap: 18 }}
+      refreshing={refreshing}
+      onRefresh={() => void handlePullRefresh()}
+    >
       <View
         style={{
           flexDirection: 'row',
@@ -175,213 +192,168 @@ export default function DashboardScreen() {
           gap: 12,
         }}
       >
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text
-            style={{
-              fontSize: 12,
-              fontWeight: '700',
-              letterSpacing: 0.6,
-              textTransform: 'uppercase',
-              color: theme.primary_color,
-            }}
-          >
-            {currentUser
-              ? `Sesión de ${currentUser.display_name}`
-              : 'Nuestro espacio'}
-          </Text>
-          <Text
-            style={{
-              fontSize: 28,
-              fontWeight: '800',
-              color: onBackground,
-              letterSpacing: -0.5,
-            }}
-          >
-            {greetingLabel}
-          </Text>
-          {partner ? (
-            <Text style={{ fontSize: 12, color: mutedColor }}>
-              Espacio compartido con {partner.display_name}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
+          <Pressable onPress={() => router.push('/settings')}>
+            <Avatar
+              avatarUrl={currentUser?.avatar_url}
+              name={currentUser?.display_name}
+              size={48}
+            />
+          </Pressable>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text
+              numberOfLines={1}
+              style={{
+                fontSize: 25,
+                fontWeight: '800',
+                color: onBackground,
+                letterSpacing: -0.5,
+              }}
+            >
+              {greetingLabel}
             </Text>
-          ) : null}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <View
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: 3.5,
+                  backgroundColor: syncing
+                    ? theme.primary_color
+                    : isSynced
+                      ? '#10B981'
+                      : '#F59E0B',
+                }}
+              />
+              <Text style={{ fontSize: 12, fontWeight: '600', color: mutedColor }}>
+                {syncing
+                  ? 'Sincronizando…'
+                  : isSynced
+                    ? 'Sincronizado'
+                    : 'Sin conexión'}
+              </Text>
+            </View>
+          </View>
         </View>
-
-        <Pressable
-          onPress={() => void syncNow()}
-          disabled={syncing}
-          style={({ pressed }) => ({
-            backgroundColor: theme.surface_color,
-            borderRadius: 999,
-            paddingHorizontal: 14,
-            paddingVertical: 8,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-            borderWidth: 1,
-            borderColor: '#E5E7EB',
-            opacity: syncing ? 0.6 : pressed ? 0.85 : 1,
-          })}
-        >
-          <Ionicons
-            name="sync"
-            size={15}
-            color={theme.primary_color}
-          />
-          <Text
-            style={{
-              fontSize: 12,
-              fontWeight: '700',
-              color: onSurface,
-            }}
-          >
-            {syncing ? 'Sincronizando…' : 'Sincronizar'}
-          </Text>
-        </Pressable>
       </View>
 
       <FadeSlide delay={50}>
-      <View
-        style={{
-          backgroundColor: theme.primary_color,
-          borderRadius: 26,
-          padding: 22,
-          gap: 14,
-          shadowColor: theme.primary_color,
-          shadowOpacity: 0.32,
-          shadowRadius: 18,
-          shadowOffset: { width: 0, height: 10 },
-          elevation: 8,
-        }}
-      >
         <View
           style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
+            backgroundColor: theme.primary_color,
+            borderRadius: 26,
+            padding: 22,
+            gap: 14,
+            shadowColor: theme.primary_color,
+            shadowOpacity: 0.32,
+            shadowRadius: 18,
+            shadowOffset: { width: 0, height: 10 },
+            elevation: 8,
           }}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            {active ? <LivePulseDot color={onPrimary} /> : null}
-            <Text
-              style={{
-                color: onPrimary,
-                opacity: 0.92,
-                fontSize: 13,
-                fontWeight: '700',
-              }}
-            >
-              {active ? 'Tiempo juntos en vivo' : 'Cronómetro de pareja'}
-            </Text>
-          </View>
-          {active ? (
-            <View
-              style={{
-                backgroundColor: 'rgba(255,255,255,0.22)',
-                paddingHorizontal: 10,
-                paddingVertical: 4,
-                borderRadius: 999,
-              }}
-            >
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              {active ? <LivePulseDot color={onPrimary} /> : null}
               <Text
                 style={{
                   color: onPrimary,
-                  fontSize: 12,
+                  opacity: 0.92,
+                  fontSize: 13,
                   fontWeight: '700',
                 }}
               >
-                {activeStartedBy
-                  ? `Por ${activeStartedBy} · ${formatTime(active.started_at)}`
-                  : `Inicio ${formatTime(active.started_at)}`}
+                {active ? 'Tiempo juntos en vivo' : 'Cronómetro de pareja'}
               </Text>
             </View>
-          ) : null}
-        </View>
+            {active ? (
+              <View
+                style={{
+                  backgroundColor: 'rgba(255,255,255,0.22)',
+                  paddingHorizontal: 10,
+                  paddingVertical: 4,
+                  borderRadius: 999,
+                }}
+              >
+                <Text
+                  style={{
+                    color: onPrimary,
+                    fontSize: 12,
+                    fontWeight: '700',
+                  }}
+                >
+                  {activeStartedBy
+                    ? `Por ${activeStartedBy} · ${formatTime(active.started_at)}`
+                    : `Inicio ${formatTime(active.started_at)}`}
+                </Text>
+              </View>
+            ) : null}
+          </View>
 
-        <Text
-          style={{
-            fontSize: 44,
-            fontWeight: '800',
-            color: onPrimary,
-            fontVariant: ['tabular-nums'],
-            letterSpacing: -1,
-          }}
-        >
-          {active ? formatDuration(elapsedSeconds) : '00:00:00'}
-        </Text>
-
-        <Text style={{ color: onPrimary, opacity: 0.9, fontSize: 14 }}>
-          {active
-            ? 'También puedes detenerlo desde la notificación o el widget.'
-            : 'Un toque inicia el contador incluso sin conexión a internet.'}
-        </Text>
-
-        <ScalePressable
-          onPress={() => void handleToggleTimer()}
-          disabled={busy}
-          scaleTo={0.96}
-          style={{
-            backgroundColor: '#FFFFFF',
-            borderRadius: 16,
-            paddingVertical: 15,
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexDirection: 'row',
-            gap: 8,
-            opacity: busy ? 0.65 : 1,
-            shadowColor: '#0F172A',
-            shadowOpacity: 0.14,
-            shadowRadius: 10,
-            shadowOffset: { width: 0, height: 4 },
-            elevation: 3,
-          }}
-        >
-          <Ionicons
-            name={active ? 'stop-circle' : 'play-circle'}
-            size={22}
-            color={theme.primary_color}
-          />
           <Text
             style={{
-              color: theme.primary_color,
-              fontSize: 16,
+              fontSize: 44,
               fontWeight: '800',
+              color: onPrimary,
+              fontVariant: ['tabular-nums'],
+              letterSpacing: -1,
             }}
           >
-            {busy
-              ? 'Actualizando…'
-              : active
-                ? 'Detener cronómetro'
-                : 'Iniciar tiempo juntos'}
+            {active ? formatDuration(elapsedSeconds) : '00:00:00'}
           </Text>
-        </ScalePressable>
-      </View>
+
+          <Text style={{ color: onPrimary, opacity: 0.9, fontSize: 14 }}>
+            {active
+              ? 'También puedes detenerlo desde la notificación o el widget.'
+              : 'Un toque inicia el contador incluso sin conexión a internet.'}
+          </Text>
+
+          <ScalePressable
+            onPress={() => void handleToggleTimer()}
+            disabled={busy}
+            scaleTo={0.96}
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: 16,
+              paddingVertical: 15,
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexDirection: 'row',
+              gap: 8,
+              opacity: busy ? 0.65 : 1,
+              shadowColor: '#0F172A',
+              shadowOpacity: 0.14,
+              shadowRadius: 10,
+              shadowOffset: { width: 0, height: 4 },
+              elevation: 3,
+            }}
+          >
+            <Ionicons
+              name={active ? 'stop-circle' : 'play-circle'}
+              size={22}
+              color={theme.primary_color}
+            />
+            <Text
+              style={{
+                color: theme.primary_color,
+                fontSize: 16,
+                fontWeight: '800',
+              }}
+            >
+              {busy
+                ? 'Actualizando…'
+                : active
+                  ? 'Detener cronómetro'
+                  : 'Iniciar tiempo juntos'}
+            </Text>
+          </ScalePressable>
+        </View>
       </FadeSlide>
-
-      {error ? (
-        <View
-          style={{
-            backgroundColor: '#FEE2E2',
-            borderRadius: 14,
-            padding: 12,
-          }}
-        >
-          <Text style={{ color: '#991B1B', fontSize: 13 }}>{error}</Text>
-        </View>
-      ) : null}
-
-      {syncError && !error ? (
-        <View
-          style={{
-            backgroundColor: '#FEF3C7',
-            borderRadius: 14,
-            padding: 12,
-          }}
-        >
-          <Text style={{ color: '#92400E', fontSize: 13 }}>
-            Modo sin conexión / sync pendiente: {syncError}
-          </Text>
-        </View>
-      ) : null}
 
       {justStoppedId ? (
         <Pressable
@@ -403,7 +375,7 @@ export default function DashboardScreen() {
               Sesión guardada
             </Text>
             <Text style={{ color: mutedColor, fontSize: 13 }}>
-              Toca aquí para elegir categoría, título y notas.
+              Toca aquí para elegir categoría, notas y fotos.
             </Text>
           </View>
           <Ionicons
@@ -515,9 +487,11 @@ export default function DashboardScreen() {
       <View
         style={{
           backgroundColor: theme.surface_color,
-          borderRadius: 18,
+          borderRadius: 20,
           padding: 16,
           gap: 10,
+          borderWidth: 1,
+          borderColor: 'rgba(15, 23, 42, 0.06)',
         }}
       >
         <Text style={{ fontWeight: '800', color: onSurface, fontSize: 16 }}>
