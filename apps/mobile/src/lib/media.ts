@@ -124,7 +124,7 @@ export async function uploadAssetToDrive(
 
   const localRes = await fetch(asset.uri);
   const blob = await localRes.blob();
-  const fileSize = asset.fileSize || blob.size || 1;
+  const fileSize = blob.size || asset.fileSize || 1;
 
   const { data, error } = await supabase.functions.invoke('drive-upload-url', {
     body: {

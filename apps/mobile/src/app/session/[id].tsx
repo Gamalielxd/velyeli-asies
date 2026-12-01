@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Alert, Modal, Pressable, Switch, Text, View } from 'react-native';
 import { Field } from '../../components/Field';
 import { FullScreenLoader } from '../../components/FullScreenLoader';
+import { MediaVideoPlayer } from '../../components/MediaVideoPlayer';
 import { Page } from '../../components/Page';
 import { PrimaryButton } from '../../components/PrimaryButton';
 import { useApp } from '../../lib/app-context';
@@ -21,6 +22,7 @@ import {
 import { getErrorMessage } from '../../lib/errors';
 import { resolveCategoryIcon } from '../../lib/icons';
 import {
+  driveMediaUrl,
   loadMediaForSession,
   persistAssetLocally,
   resolveMediaImageSource,
@@ -764,12 +766,21 @@ export default function SessionDetailScreen() {
           }}
         >
           {viewerItem ? (
-            <Image
-              source={resolveMediaImageSource(viewerItem, accessToken)}
-              style={{ width: '100%', height: '78%' }}
-              contentFit="contain"
-              cachePolicy="memory-disk"
-            />
+            viewerItem.media_type === 'VIDEO' ? (
+              <MediaVideoPlayer
+                uri={
+                  viewerItem.local_uri ??
+                  driveMediaUrl(viewerItem.drive_file_id, accessToken)
+                }
+              />
+            ) : (
+              <Image
+                source={resolveMediaImageSource(viewerItem, accessToken)}
+                style={{ width: '100%', height: '78%' }}
+                contentFit="contain"
+                cachePolicy="memory-disk"
+              />
+            )
           ) : null}
           {viewerUploader ? (
             <View
