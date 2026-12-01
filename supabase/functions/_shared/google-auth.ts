@@ -32,6 +32,13 @@ export async function verifyAuthorizedUser(
   const supabase = createClient(
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_ANON_KEY")!,
+    {
+      global: {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      },
+    },
   );
 
   const { data, error } = await supabase.auth.getUser(token);
@@ -42,12 +49,21 @@ export async function verifyAuthorizedUser(
     });
   }
 
+  const email = data.user.email.toLowerCase();
+
+  // Fuente de verdad principal: tabla public.allowed_users (protegida por RLS).
+  const { data: allowedRow } = await supabase
+    .from("allowed_users")
+    .select("id")
+    .ilike("email", email)
+    .maybeSingle();
+
   const allowed = (Deno.env.get("ALLOWED_EMAILS") ?? "")
     .split(",")
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
 
-  if (!allowed.includes(data.user.email.toLowerCase())) {
+  if (!allowedRow && !allowed.includes(email)) {
     throw new Response(JSON.stringify({ error: "Correo no autorizado" }), {
       status: 403,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
