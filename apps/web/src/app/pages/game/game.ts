@@ -59,18 +59,51 @@ const FLAP_VELOCITY = -375;
         <h1>Flappy {{ partnerName() }}</h1>
         <p>Toca o presiona Espacio para volar · Récords de {{ currentMonthLabel() }}</p>
       </div>
-      <button
-        type="button"
-        class="mute-btn"
-        [attr.aria-label]="muted() ? 'Activar sonido' : 'Silenciar'"
-        (click)="toggleMute()"
-      >
-        {{ muted() ? '🔇' : '🔊' }}
-      </button>
+      <div class="head-actions">
+        <button
+          type="button"
+          class="icon-tool"
+          [attr.aria-label]="fullscreen() ? 'Salir de pantalla completa' : 'Pantalla completa'"
+          (click)="toggleFullscreen()"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="icon-tool"
+          [attr.aria-label]="muted() ? 'Activar sonido' : 'Silenciar'"
+          (click)="toggleMute()"
+        >
+          {{ muted() ? '🔇' : '🔊' }}
+        </button>
+      </div>
     </header>
 
-    <section class="stage-wrap">
-      <div class="canvas-shell">
+    <section #stageWrap class="stage-wrap" [class.fullscreen]="fullscreen()">
+      @if (fullscreen()) {
+        <div class="fs-bar">
+          <button
+            type="button"
+            class="fs-btn"
+            [attr.aria-label]="muted() ? 'Activar sonido' : 'Silenciar'"
+            (click)="toggleMute()"
+          >
+            {{ muted() ? '🔇' : '🔊' }}
+          </button>
+          <button
+            type="button"
+            class="fs-btn"
+            aria-label="Salir de pantalla completa"
+            (click)="exitFullscreen()"
+          >
+            ✕ Salir
+          </button>
+        </div>
+      }
+
+      <div #canvasShell class="canvas-shell">
         <canvas
           #canvas
           [width]="canvasWidth"
@@ -108,9 +141,20 @@ const FLAP_VELOCITY = -375;
                   <strong>{{ myBest() }}</strong>
                 </div>
               </div>
-              <button type="button" class="btn btn-primary" (click)="restart()">
-                Jugar de nuevo
-              </button>
+              <div class="over-actions">
+                <button type="button" class="btn btn-primary" (click)="restart()">
+                  Jugar de nuevo
+                </button>
+                @if (fullscreen()) {
+                  <button
+                    type="button"
+                    class="btn btn-secondary"
+                    (click)="exitFullscreen()"
+                  >
+                    Salir de pantalla completa
+                  </button>
+                }
+              </div>
             </div>
           </div>
         }
@@ -150,6 +194,8 @@ const FLAP_VELOCITY = -375;
 })
 export class GamePage implements AfterViewInit, OnDestroy {
   @ViewChild('canvas') canvasRef?: ElementRef<HTMLCanvasElement>;
+  @ViewChild('canvasShell') canvasShellRef?: ElementRef<HTMLDivElement>;
+  @ViewChild('stageWrap') stageWrapRef?: ElementRef<HTMLElement>;
 
   private readonly settings = inject(SettingsService);
   private readonly media = inject(MediaService);
@@ -163,6 +209,7 @@ export class GamePage implements AfterViewInit, OnDestroy {
   readonly score = signal(0);
   readonly newBest = signal(false);
   readonly muted = signal(false);
+  readonly fullscreen = signal(false);
   readonly monthRecords = signal<GameRecord[]>([]);
   readonly birdImageSrc = signal<string>('logo.png');
 
@@ -205,6 +252,8 @@ export class GamePage implements AfterViewInit, OnDestroy {
   private particles: Particle[] = [];
   private pipeSpawnTimer = 0;
   private flashAlpha = 0;
+  private lastTouchAt = 0;
+  private detachTouchGuards: (() => void) | null = null;
 
   constructor() {
     void this.loadRecords();
@@ -228,6 +277,28 @@ export class GamePage implements AfterViewInit, OnDestroy {
     this.resetWorld();
     this.lastTs = performance.now();
     this.loop(this.lastTs);
+
+    // Bloquea el zoom por doble toque y gestos de pellizco en Safari iOS.
+    const shell = this.canvasShellRef?.nativeElement;
+    if (shell) {
+      const onTouchStart = (e: TouchEvent) => {
+        if (this.state() === 'GAME_OVER') return;
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('.fs-bar')) return;
+        e.preventDefault();
+        this.lastTouchAt = performance.now();
+        this.flap();
+      };
+      const blockGesture = (e: Event) => e.preventDefault();
+      shell.addEventListener('touchstart', onTouchStart, { passive: false });
+      shell.addEventListener('dblclick', blockGesture, { passive: false });
+      shell.addEventListener('gesturestart', blockGesture, { passive: false });
+      this.detachTouchGuards = () => {
+        shell.removeEventListener('touchstart', onTouchStart);
+        shell.removeEventListener('dblclick', blockGesture);
+        shell.removeEventListener('gesturestart', blockGesture);
+      };
+    }
   }
 
   ngOnDestroy(): void {
@@ -235,11 +306,20 @@ export class GamePage implements AfterViewInit, OnDestroy {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    this.detachTouchGuards?.();
+    this.unlockBodyScroll();
+    if (typeof document !== 'undefined' && document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => undefined);
+    }
     void this.audioCtx?.close().catch(() => undefined);
   }
 
   @HostListener('window:keydown', ['$event'])
   onKeyDown(event: KeyboardEvent): void {
+    if (event.code === 'Escape' && this.fullscreen()) {
+      this.exitFullscreen();
+      return;
+    }
     if (event.code !== 'Space' && event.code !== 'ArrowUp') return;
     event.preventDefault();
     if (this.state() === 'GAME_OVER') {
@@ -249,14 +329,58 @@ export class GamePage implements AfterViewInit, OnDestroy {
     this.flap();
   }
 
+  @HostListener('document:fullscreenchange')
+  onFullscreenChange(): void {
+    if (typeof document !== 'undefined' && !document.fullscreenElement && this.fullscreen()) {
+      // Si el usuario salió del fullscreen nativo con Esc o gesto del navegador.
+      this.fullscreen.set(false);
+      this.unlockBodyScroll();
+    }
+  }
+
   onCanvasTap(event: Event): void {
     event.preventDefault();
+    // Evita doble salto si `touchstart` ya disparó hace < 400ms en iOS.
+    if (performance.now() - this.lastTouchAt < 400) return;
     if (this.state() === 'GAME_OVER') return;
     this.flap();
   }
 
   toggleMute(): void {
     this.muted.update((m) => !m);
+  }
+
+  toggleFullscreen(): void {
+    if (this.fullscreen()) {
+      this.exitFullscreen();
+      return;
+    }
+    this.fullscreen.set(true);
+    this.lockBodyScroll();
+    const wrap = this.stageWrapRef?.nativeElement;
+    if (wrap && typeof wrap.requestFullscreen === 'function') {
+      void wrap.requestFullscreen().catch(() => {
+        // En Safari iOS funciona el modo pantalla completa CSS (100dvh).
+      });
+    }
+  }
+
+  exitFullscreen(): void {
+    this.fullscreen.set(false);
+    this.unlockBodyScroll();
+    if (typeof document !== 'undefined' && document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => undefined);
+    }
+  }
+
+  private lockBodyScroll(): void {
+    if (typeof document === 'undefined') return;
+    document.body.style.overflow = 'hidden';
+  }
+
+  private unlockBodyScroll(): void {
+    if (typeof document === 'undefined') return;
+    document.body.style.overflow = '';
   }
 
   restart(): void {
