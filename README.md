@@ -98,10 +98,10 @@ velyeli-asies/
 2. Sube los secretos a Supabase y despliega ambas funciones:
    ```bash
    npx supabase secrets set --env-file .env
-   npx supabase functions deploy drive-upload-url
+   npx supabase functions deploy drive-upload-url --no-verify-jwt
    npx supabase functions deploy drive-media --no-verify-jwt
    ```
-   > **Nota:** `drive-media` usa `--no-verify-jwt` porque Safari iOS no envía la cabecera `Authorization` en etiquetas `<video src>`. La función valida el JWT y la lista blanca manualmente dentro de `supabase/functions/_shared/google-auth.ts`.
+   > **Nota:** Ambas funciones usan `--no-verify-jwt` para compatibilidad con llaves modernas `sb_publishable_...` y etiquetas `<img/video src>` en Safari iOS. La autenticación y la lista blanca se validan directamente contra `public.allowed_users` dentro de `supabase/functions/_shared/google-auth.ts`.
 
 ---
 
@@ -150,7 +150,7 @@ velyeli-asies/
    - O bien usando **EAS Build** en la nube (sin instalar Android Studio):
      ```bash
      cd apps/mobile
-     npx eas-cli@latest build --platform android --profile development
+     npx eas-cli@latest build --platform android --profile preview
      ```
 4. Verificaciones útiles en `apps/mobile`:
    ```bash
@@ -163,7 +163,8 @@ velyeli-asies/
 
 ## Documentación adicional
 
-Consulta la carpeta `docs/` para el diseño detallado:
+Consulta la carpeta `docs/` para la documentación técnica completa, limitaciones y roadmap:
+- [Documentación completa del proyecto (arquitectura, funcionalidades, limitaciones y mejoras)](docs/DOCUMENTACION_COMPLETA.md)
 - [Especificación de requerimientos y arquitectura](docs/especificaci_n_de_requerimientos_y_arquitectura%20(1).md)
 - [Sistema de temas libres y personalizados](docs/extra_sistema_de_temas_libres_y_personalizados.md)
 - [Guía y código de Supabase Edge Functions](docs/gu_a_y_c_digo_de_supabase_edge_functions.md)
