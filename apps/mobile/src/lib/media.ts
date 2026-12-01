@@ -1,5 +1,7 @@
+import { Directory, File, Paths } from 'expo-file-system';
+import type { ImageSource } from 'expo-image';
 import { supabase, supabaseUrl } from './supabase';
-import type { MediaItem } from './types';
+import type { LocalMediaItem, MediaItem } from './types';
 
 export interface PickedMediaAsset {
   uri: string;
@@ -20,17 +22,87 @@ export function driveMediaUrl(driveFileId: string, token: string): string {
   )}&token=${encodeURIComponent(token)}`;
 }
 
-export function resolveAvatarUri(
+/**
+ * Builds an expo-image source with a stable `cacheKey` independent of the
+ * rotating 1-hour JWT query token so cached avatars and photos still load
+ * from disk after token rotation or completely offline.
+ */
+export function buildDriveImageSource(
+  driveFileId: string,
+  token: string,
+): ImageSource | null {
+  const cleanId = driveFileId.trim();
+  if (!cleanId) return null;
+  const uri = token
+    ? driveMediaUrl(cleanId, token)
+    : `${supabaseUrl}/functions/v1/drive-media?fileId=${encodeURIComponent(cleanId)}`;
+  return {
+    uri,
+    cacheKey: `drive-file-${cleanId}`,
+  };
+}
+
+export function resolveMediaImageSource(
+  item: Pick<LocalMediaItem, 'drive_file_id' | 'local_uri'>,
+  token: string,
+): ImageSource | null {
+  if (item.local_uri) {
+    return { uri: item.local_uri };
+  }
+  return buildDriveImageSource(item.drive_file_id, token);
+}
+
+export function resolveAvatarImageSource(
   avatarUrl: string | null | undefined,
   token: string,
-): string | null {
+): ImageSource | null {
   if (!avatarUrl) return null;
   if (avatarUrl.startsWith('drive:')) {
-    const fileId = avatarUrl.slice(6).trim();
-    if (!fileId || !token) return null;
-    return driveMediaUrl(fileId, token);
+    return buildDriveImageSource(avatarUrl.slice(6), token);
   }
-  return avatarUrl;
+  return { uri: avatarUrl, cacheKey: avatarUrl };
+}
+
+export async function persistAssetLocally(
+  asset: PickedMediaAsset,
+): Promise<{
+  localUri: string;
+  mediaType: 'IMAGE' | 'VIDEO';
+  mimeType: string;
+  fileSize: number;
+}> {
+  const isVideo =
+    asset.type === 'video' || Boolean(asset.mimeType?.startsWith('video/'));
+  const mimeType =
+    asset.mimeType || (isVideo ? 'video/mp4' : 'image/jpeg');
+  const ext = isVideo ? 'mp4' : 'jpg';
+  const dir = new Directory(Paths.document, 'offline-media');
+  dir.create({ idempotent: true, intermediates: true });
+
+  const destName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const destFile = new File(dir, destName);
+  const srcFile = new File(asset.uri);
+  await srcFile.copy(destFile);
+
+  const size = asset.fileSize || destFile.size || 1;
+  return {
+    localUri: destFile.uri,
+    mediaType: isVideo ? 'VIDEO' : 'IMAGE',
+    mimeType,
+    fileSize: size,
+  };
+}
+
+export function safeDeleteLocalFile(uri: string | null | undefined): void {
+  if (!uri) return;
+  try {
+    const file = new File(uri);
+    if (file.exists) {
+      file.delete();
+    }
+  } catch {
+    // Ignora si el archivo ya fue eliminado o no es accesible.
+  }
 }
 
 export async function uploadAssetToDrive(

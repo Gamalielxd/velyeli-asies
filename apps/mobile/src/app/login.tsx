@@ -13,7 +13,7 @@ export default function LoginScreen() {
   const {
     ready,
     loading,
-    session,
+    isAuthenticated,
     allowed,
     configured,
     settings,
@@ -29,14 +29,14 @@ export default function LoginScreen() {
     if (
       ready &&
       !loading &&
-      session &&
+      isAuthenticated &&
       allowed === true
     ) {
       router.replace(
         settings?.onboarding_completed ? '/dashboard' : '/onboarding',
       );
     }
-  }, [ready, loading, session, allowed, settings, router]);
+  }, [ready, loading, isAuthenticated, allowed, settings, router]);
 
   async function handleSignIn() {
     setBusy(true);
@@ -50,7 +50,7 @@ export default function LoginScreen() {
     }
   }
 
-  const checkingAccess = session && (loading || allowed === null);
+  const checkingAccess = isAuthenticated && (loading || allowed === null);
 
   return (
     <SafeAreaView
@@ -140,7 +140,7 @@ export default function LoginScreen() {
               loading={busy}
               disabled={!configured}
             />
-            {session && allowed === false ? (
+            {isAuthenticated && allowed === false ? (
               <PrimaryButton
                 label="Cambiar de cuenta"
                 onPress={() => void signOut()}

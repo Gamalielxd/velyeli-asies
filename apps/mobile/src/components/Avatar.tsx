@@ -1,7 +1,8 @@
 import { Image } from 'expo-image';
+import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useApp } from '../lib/app-context';
-import { resolveAvatarUri } from '../lib/media';
+import { resolveAvatarImageSource } from '../lib/media';
 import { getContrastTextColor } from '../lib/theme';
 
 export function Avatar({
@@ -14,14 +15,20 @@ export function Avatar({
   size?: number;
 }) {
   const { theme, accessToken } = useApp();
-  const uri = resolveAvatarUri(avatarUrl, accessToken);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [avatarUrl, accessToken]);
+  const source = resolveAvatarImageSource(avatarUrl, accessToken);
   const initial = (name?.trim()[0] ?? 'V').toUpperCase();
   const onPrimary = getContrastTextColor(theme.primary_color);
 
-  if (uri) {
+  if (source && !failed) {
     return (
       <Image
-        source={{ uri }}
+        source={source}
+        onError={() => setFailed(true)}
         style={{
           width: size,
           height: size,

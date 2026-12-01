@@ -1,18 +1,27 @@
 import * as Network from 'expo-network';
-import { supabase, isSupabaseConfigured } from './supabase';
 import {
+  countLocalSessions,
   getSyncState,
+  markLocalMediaDeleteSynced,
   markSessionsSynced,
+  pendingLocalMediaDeletes,
+  pendingLocalMediaUploads,
   pendingLocalSessions,
+  replaceQueuedMediaWithSynced,
   saveCache,
+  setLastSyncedAt,
   setSyncState,
+  upsertServerMediaItems,
   upsertServerSessions,
 } from './db';
+import { safeDeleteLocalFile, uploadSessionMedia } from './media';
+import { isSupabaseConfigured, supabase } from './supabase';
 import {
   AllowedUser,
   AppSettings,
   Category,
   ImportantDate,
+  MediaItem,
   MonthlyThemeLink,
   Session,
   Theme,
@@ -24,22 +33,86 @@ export interface SyncResult {
   at: string;
 }
 
-export async function syncAll(): Promise<SyncResult> {
+const SYNC_TIMEOUT_MS = 12_000;
+let inFlightSync: Promise<SyncResult> | null = null;
+
+export function withTimeout<T>(
+  promise: PromiseLike<T>,
+  ms = SYNC_TIMEOUT_MS,
+  message = 'Sin conexión a internet (tiempo agotado)',
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    Promise.resolve(promise).then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+export async function hasInternetConnection(): Promise<boolean> {
+  try {
+    const network = await Network.getNetworkStateAsync();
+    if (network.isConnected === false) return false;
+    if (network.isInternetReachable === false) return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export function syncAll(): Promise<SyncResult> {
+  if (inFlightSync) return inFlightSync;
+  inFlightSync = runSyncAll().finally(() => {
+    inFlightSync = null;
+  });
+  return inFlightSync;
+}
+
+async function runSyncAll(): Promise<SyncResult> {
   if (!isSupabaseConfigured) {
     throw new Error('Supabase no está configurado en apps/mobile/.env');
   }
 
-  const network = await Network.getNetworkStateAsync();
-  if (!network.isConnected) {
+  const online = await hasInternetConnection();
+  if (!online) {
     throw new Error('Sin conexión a internet');
   }
 
-  const pushed = await pushPendingSessions();
+  // Asegura una sesión fresca si el token expiró mientras el teléfono estuvo offline.
+  const { data: sessionData } = await withTimeout(
+    supabase.auth.getSession(),
+    8_000,
+    'Sin conexión a internet',
+  );
+  if (!sessionData.session) {
+    throw new Error('Sin conexión a internet');
+  }
+
+  const pushedSessions = await withTimeout(pushPendingSessions());
+  const pushedMedia = await flushPendingMedia();
   const pulledAt = new Date().toISOString();
 
-  const [settingsRes, usersRes, categoriesRes, themesRes, monthlyRes, datesRes] =
-    await Promise.all([
-      supabase.from('app_settings').select('*').eq('id', 1).maybeSingle<AppSettings>(),
+  const [
+    settingsRes,
+    usersRes,
+    categoriesRes,
+    themesRes,
+    monthlyRes,
+    datesRes,
+  ] = await withTimeout(
+    Promise.all([
+      supabase
+        .from('app_settings')
+        .select('*')
+        .eq('id', 1)
+        .maybeSingle<AppSettings>(),
       supabase.from('allowed_users').select('*').order('created_at'),
       supabase
         .from('categories')
@@ -57,7 +130,8 @@ export async function syncAll(): Promise<SyncResult> {
         .select('*')
         .is('deleted_at', null)
         .order('event_date'),
-    ]);
+    ]),
+  );
 
   const firstError =
     settingsRes.error ||
@@ -77,24 +151,66 @@ export async function syncAll(): Promise<SyncResult> {
     importantDates: (datesRes.data ?? []) as ImportantDate[],
   });
 
-  const lastPulled = await getSyncState('sessions');
-  let query = supabase
+  // Si SQLite no tiene sesiones locales, ignora el cursor y descarga el historial completo.
+  const localCount = await countLocalSessions();
+  const lastPulled = localCount > 0 ? await getSyncState('sessions') : null;
+  const cursorWithMargin = lastPulled
+    ? new Date(new Date(lastPulled).getTime() - 60_000).toISOString()
+    : null;
+
+  let sessionsQuery = supabase
     .from('sessions')
     .select('*')
     .order('updated_at', { ascending: true })
     .limit(1000);
-  if (lastPulled) {
-    query = query.gt('updated_at', lastPulled);
+  if (cursorWithMargin) {
+    sessionsQuery = sessionsQuery.gte('updated_at', cursorWithMargin);
   }
 
-  const sessionsRes = await query;
+  const sessionsRes = await withTimeout(sessionsQuery);
   if (sessionsRes.error) throw sessionsRes.error;
 
   const sessions = (sessionsRes.data ?? []) as Session[];
   await upsertServerSessions(sessions);
-  await setSyncState('sessions', pulledAt);
+  const newestSessionUpdate =
+    sessions.length > 0
+      ? sessions[sessions.length - 1].updated_at
+      : pulledAt;
+  await setSyncState('sessions', newestSessionUpdate);
 
-  return { pushed, pulled: sessions.length, at: pulledAt };
+  // Cachea también los metadatos de fotos/videos para consulta offline.
+  try {
+    const lastMediaPulled = await getSyncState('media_items');
+    const mediaCursor = lastMediaPulled
+      ? new Date(new Date(lastMediaPulled).getTime() - 60_000).toISOString()
+      : null;
+
+    let mediaQuery = supabase
+      .from('media_items')
+      .select('*')
+      .order('updated_at', { ascending: true })
+      .limit(1000);
+    if (mediaCursor) {
+      mediaQuery = mediaQuery.gte('updated_at', mediaCursor);
+    }
+    const mediaRes = await withTimeout(mediaQuery);
+    if (!mediaRes.error && mediaRes.data) {
+      const items = mediaRes.data as MediaItem[];
+      await upsertServerMediaItems(items);
+      const newestMediaUpdate =
+        items.length > 0 ? items[items.length - 1].updated_at : pulledAt;
+      await setSyncState('media_items', newestMediaUpdate);
+    }
+  } catch {
+    // No bloquea la sincronización principal si falla el pull de metadatos de media.
+  }
+
+  await setLastSyncedAt(pulledAt);
+  return {
+    pushed: pushedSessions + pushedMedia,
+    pulled: sessions.length,
+    at: pulledAt,
+  };
 }
 
 async function pushPendingSessions(): Promise<number> {
@@ -124,4 +240,50 @@ async function pushPendingSessions(): Promise<number> {
 
   await markSessionsSynced(pending.map((session) => session.id));
   return pending.length;
+}
+
+async function flushPendingMedia(): Promise<number> {
+  let count = 0;
+
+  const deletes = await pendingLocalMediaDeletes();
+  for (const item of deletes) {
+    try {
+      const { error } = await withTimeout(
+        supabase
+          .from('media_items')
+          .update({ deleted_at: item.deleted_at })
+          .eq('id', item.id),
+      );
+      if (!error) {
+        await markLocalMediaDeleteSynced(item.id);
+        count++;
+      }
+    } catch {
+      // Se reintentará en la siguiente sincronización.
+    }
+  }
+
+  const uploads = await pendingLocalMediaUploads();
+  for (const item of uploads) {
+    if (!item.local_uri) continue;
+    try {
+      const uploaded = await uploadSessionMedia(
+        item.session_id,
+        {
+          uri: item.local_uri,
+          mimeType: item.mime_type,
+          fileSize: item.file_size_bytes,
+          type: item.media_type === 'VIDEO' ? 'video' : 'image',
+        },
+        item.uploaded_by,
+      );
+      await replaceQueuedMediaWithSynced(item.id, uploaded);
+      safeDeleteLocalFile(item.local_uri);
+      count++;
+    } catch {
+      // Se reintentará en la siguiente sincronización.
+    }
+  }
+
+  return count;
 }

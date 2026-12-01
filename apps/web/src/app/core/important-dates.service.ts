@@ -1,25 +1,39 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { SupabaseService } from './supabase.service';
+import { OfflineCacheService } from './offline-cache.service';
 import { ImportantDate } from './models';
 
 @Injectable({ providedIn: 'root' })
 export class ImportantDatesService {
   private readonly supabase = inject(SupabaseService).client;
+  private readonly cache = inject(OfflineCacheService);
 
-  readonly dates = signal<ImportantDate[]>([]);
+  readonly dates = signal<ImportantDate[]>(
+    this.cache.get<ImportantDate[]>('important_dates') ?? [],
+  );
   readonly loaded = signal(false);
 
   async load(force = false): Promise<void> {
     if (this.loaded() && !force) return;
-    const { data, error } = await this.supabase
-      .from('important_dates')
-      .select('*')
-      .is('deleted_at', null)
-      .order('event_date', { ascending: true });
+    try {
+      const { data, error } = await this.supabase
+        .from('important_dates')
+        .select('*')
+        .is('deleted_at', null)
+        .order('event_date', { ascending: true });
 
-    if (error) throw error;
-    this.dates.set((data ?? []) as ImportantDate[]);
-    this.loaded.set(true);
+      if (error) throw error;
+      const list = (data ?? []) as ImportantDate[];
+      this.dates.set(list);
+      this.cache.set('important_dates', list);
+      this.loaded.set(true);
+    } catch (err) {
+      if (this.dates().length > 0) {
+        this.loaded.set(true);
+        return;
+      }
+      throw err;
+    }
   }
 
   async create(payload: {

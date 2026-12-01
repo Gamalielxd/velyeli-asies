@@ -1,5 +1,7 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session as AuthSession } from '@supabase/supabase-js';
 import * as Linking from 'expo-linking';
+import * as Network from 'expo-network';
 import * as SystemUI from 'expo-system-ui';
 import * as WebBrowser from 'expo-web-browser';
 import React, {
@@ -11,12 +13,17 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { AppState, Platform } from 'react-native';
 import {
+  clearOfflineAuth,
   completeLocalSessionDetails,
   createManualLocalSession,
   getActiveLocalSession,
+  getLastSyncedAt,
   initDb,
   loadCache,
+  loadOfflineAuth,
+  saveOfflineAuth,
   softDeleteLocalSession,
   stopActiveLocalSession,
 } from './db';
@@ -28,7 +35,7 @@ import {
   subscribeForegroundNotificationStop,
 } from './notifications';
 import { isSupabaseConfigured, supabase } from './supabase';
-import { syncAll } from './sync';
+import { hasInternetConnection, syncAll, withTimeout } from './sync';
 import { resolveActiveTheme } from './theme';
 import { uploadAssetToDrive, type PickedMediaAsset } from './media';
 import type { ToastKind, ToastNotice } from '../components/TopToast';
@@ -41,8 +48,35 @@ import {
   DEFAULT_THEME,
   ImportantDate,
   MonthlyThemeLink,
+  OfflineAuth,
   Theme,
 } from './types';
+
+async function readStoredSupabaseAuthFallback(): Promise<OfflineAuth | null> {
+  if (Platform.OS === 'web' && typeof window === 'undefined') return null;
+  try {
+    const keys = await AsyncStorage.getAllKeys();
+    const authKey = keys.find(
+      (k) => k.startsWith('sb-') && k.endsWith('-auth-token'),
+    );
+    if (!authKey) return null;
+    const raw = await AsyncStorage.getItem(authKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      user?: { id?: string; email?: string };
+    };
+    if (parsed?.user?.id && parsed?.user?.email) {
+      return {
+        userId: parsed.user.id,
+        email: parsed.user.email.toLowerCase(),
+        savedAt: new Date().toISOString(),
+      };
+    }
+  } catch {
+    // Ignora errores de lectura de almacenamiento local.
+  }
+  return null;
+}
 
 type SettingsPatch = Partial<
   Pick<
@@ -69,6 +103,8 @@ interface AppContextValue {
   ready: boolean;
   loading: boolean;
   session: AuthSession | null;
+  isAuthenticated: boolean;
+  offlineMode: boolean;
   allowed: boolean | null;
   configured: boolean;
   settings: AppSettings | null;
@@ -90,7 +126,7 @@ interface AppContextValue {
   timerTick: number;
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
-  syncNow: (opts?: { notify?: boolean }) => Promise<void>;
+  syncNow: (opts?: { notify?: boolean; silent?: boolean }) => Promise<void>;
   completeOnboarding: (payload: OnboardingPayload) => Promise<void>;
   updateSettings: (patch: SettingsPatch) => Promise<void>;
   updateUser: (id: string, patch: Partial<AllowedUser>) => Promise<void>;
@@ -141,6 +177,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState<AuthSession | null>(null);
+  const [offlineAuth, setOfflineAuth] = useState<OfflineAuth | null>(null);
+  const [offlineMode, setOfflineMode] = useState(false);
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [users, setUsers] = useState<AllowedUser[]>([]);
@@ -154,6 +192,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [timerTick, setTimerTick] = useState(0);
   const hydratedFor = useRef<string | null>(null);
+  const explicitSignOutRef = useRef(false);
+  const offlineAuthRef = useRef<OfflineAuth | null>(null);
+
+  useEffect(() => {
+    offlineAuthRef.current = offlineAuth;
+  }, [offlineAuth]);
 
   const showToast = useCallback(
     (kind: ToastKind, title: string, message?: string) => {
@@ -180,24 +224,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [applySnapshot]);
 
   const syncNow = useCallback(
-    async (opts?: { notify?: boolean }) => {
+    async (opts?: { notify?: boolean; silent?: boolean }) => {
       setSyncing(true);
       setSyncError(null);
       try {
         const res = await syncAll();
         await refreshCache();
         setLastSyncedAt(res.at);
+        setOfflineMode(false);
+        const { data } = await supabase.auth.getSession();
+        if (data.session) {
+          setSession(data.session);
+        }
         if (opts?.notify) {
           showToast('success', 'Sincronizado', 'Todo está al día.');
         }
       } catch (error) {
         const msg = getErrorMessage(error);
         setSyncError(msg);
-        showToast(
-          'warning',
-          msg.toLowerCase().includes('conexión') ? 'Sin conexión' : 'Sin sincronizar',
-          'Modo sin conexión activo. Tus cambios se guardan en el teléfono.',
-        );
+        setOfflineMode(true);
+        if (!opts?.silent) {
+          showToast(
+            'warning',
+            msg.toLowerCase().includes('conexión')
+              ? 'Sin conexión'
+              : 'Sin sincronizar',
+            'Modo sin conexión activo. Tus cambios se guardan en el teléfono.',
+          );
+        }
       } finally {
         setSyncing(false);
       }
@@ -210,9 +264,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     void (async () => {
       await initDb();
-      const snapshot = await loadCache();
+      const [snapshot, savedOffline, savedSyncedAt, online] = await Promise.all([
+        loadCache(),
+        loadOfflineAuth(),
+        getLastSyncedAt(),
+        hasInternetConnection(),
+      ]);
       if (!mounted) return;
+
       applySnapshot(snapshot);
+      if (savedSyncedAt) setLastSyncedAt(savedSyncedAt);
+
+      const fallbackOffline =
+        savedOffline ?? (await readStoredSupabaseAuthFallback());
+      if (!mounted) return;
+      if (fallbackOffline) {
+        setOfflineAuth(fallbackOffline);
+        offlineAuthRef.current = fallbackOffline;
+      }
 
       if (!isExpoGo) {
         try {
@@ -224,20 +293,69 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      const { data } = await supabase.auth.getSession();
-      if (!mounted) return;
-      setSession(data.session);
-      setReady(true);
-      if (!data.session) setLoading(false);
+      // Si no hay internet y ya tenemos usuario autenticado + caché local,
+      // entramos de inmediato en modo offline sin esperar a Supabase Auth.
+      if (!online && fallbackOffline) {
+        setOfflineMode(true);
+        setReady(true);
+        return;
+      }
+
+      try {
+        const { data } = await withTimeout(
+          supabase.auth.getSession(),
+          6_000,
+          'Sin conexión a internet',
+        );
+        if (!mounted) return;
+        if (data.session) {
+          setSession(data.session);
+          setOfflineMode(false);
+        } else if (fallbackOffline && !(await hasInternetConnection())) {
+          setOfflineMode(true);
+        } else if (fallbackOffline) {
+          // El token pudo haber expirado sin internet real (WiFi sin salida).
+          setOfflineMode(true);
+        }
+        setReady(true);
+        if (!data.session && !fallbackOffline) setLoading(false);
+      } catch {
+        if (!mounted) return;
+        if (fallbackOffline) {
+          setOfflineMode(true);
+        } else {
+          setLoading(false);
+        }
+        setReady(true);
+      }
     })();
 
     const { data: authListener } = supabase.auth.onAuthStateChange(
-      (_event, nextSession) => {
-        setSession(nextSession);
-        if (!nextSession) {
+      (event, nextSession) => {
+        if (nextSession) {
+          setSession(nextSession);
+          setOfflineMode(false);
+          return;
+        }
+        if (event === 'SIGNED_OUT' && explicitSignOutRef.current) {
+          explicitSignOutRef.current = false;
           hydratedFor.current = null;
+          setSession(null);
+          setOfflineAuth(null);
+          offlineAuthRef.current = null;
           setAllowed(null);
           setLoading(false);
+          return;
+        }
+        // Si se pierde la sesión de red mientras estamos offline, conservamos
+        // el acceso con el caché local en lugar de expulsar al login.
+        if (!offlineAuthRef.current) {
+          hydratedFor.current = null;
+          setSession(null);
+          setAllowed(null);
+          setLoading(false);
+        } else {
+          setOfflineMode(true);
         }
       },
     );
@@ -248,65 +366,182 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [applySnapshot]);
 
+  const activeAuthId = session?.user.id ?? offlineAuth?.userId ?? null;
+  const activeAuthEmail = (
+    session?.user.email ??
+    offlineAuth?.email ??
+    ''
+  ).toLowerCase();
+
   useEffect(() => {
     if (!ready) return;
 
-    if (!session) {
+    if (!activeAuthId || !activeAuthEmail) {
       setAllowed(null);
       setLoading(false);
       return;
     }
 
-    if (hydratedFor.current === session.user.id) return;
-    hydratedFor.current = session.user.id;
+    if (hydratedFor.current === activeAuthId) return;
+    hydratedFor.current = activeAuthId;
 
     void (async () => {
-      setLoading(true);
       setSyncError(null);
 
       const snapshot = await loadCache();
-      const email = (session.user.email ?? '').toLowerCase();
       let granted = snapshot.users.some(
-        (user) => user.email.toLowerCase() === email,
+        (user) => user.email.toLowerCase() === activeAuthEmail,
       );
+      const hasReadyCache =
+        granted && Boolean(snapshot.settings?.onboarding_completed);
 
-      if (!granted && email) {
+      // Si ya tenemos caché completo, abrimos la app al instante sin pantalla de carga.
+      if (hasReadyCache) {
+        setAllowed(true);
+        setLoading(false);
+        const nextOffline: OfflineAuth = {
+          userId: activeAuthId,
+          email: activeAuthEmail,
+          savedAt: new Date().toISOString(),
+        };
+        setOfflineAuth(nextOffline);
+        offlineAuthRef.current = nextOffline;
+        await saveOfflineAuth(activeAuthId, activeAuthEmail);
+      } else {
+        setLoading(true);
+      }
+
+      const online = await hasInternetConnection();
+      if (!online) {
+        setOfflineMode(true);
+        setSyncError('Sin conexión a internet');
+        if (!hasReadyCache) {
+          // Si ya existía offlineAuth previo, permitir entrar al caché local.
+          setAllowed(granted || Boolean(offlineAuthRef.current));
+          setLoading(false);
+        }
+        showToast(
+          'warning',
+          'Sin conexión',
+          'Usando tus datos guardados en el teléfono.',
+        );
+        return;
+      }
+
+      if (!granted && activeAuthEmail) {
         try {
-          const { data, error } = await supabase
-            .from('allowed_users')
-            .select('id')
-            .ilike('email', email)
-            .maybeSingle();
+          const { data, error } = await withTimeout(
+            supabase
+              .from('allowed_users')
+              .select('id')
+              .ilike('email', activeAuthEmail)
+              .maybeSingle(),
+            8_000,
+          );
           if (error) throw error;
           granted = !!data;
         } catch (error) {
           setSyncError(getErrorMessage(error));
+          if (offlineAuthRef.current) {
+            setAllowed(true);
+            setOfflineMode(true);
+            setLoading(false);
+            showToast(
+              'warning',
+              'Sin conexión',
+              'Usando tus datos guardados en el teléfono.',
+            );
+            return;
+          }
         }
       }
 
       setAllowed(granted);
       if (!granted) {
+        await clearOfflineAuth();
+        setOfflineAuth(null);
+        offlineAuthRef.current = null;
         setLoading(false);
         return;
       }
+
+      const persisted: OfflineAuth = {
+        userId: activeAuthId,
+        email: activeAuthEmail,
+        savedAt: new Date().toISOString(),
+      };
+      setOfflineAuth(persisted);
+      offlineAuthRef.current = persisted;
+      await saveOfflineAuth(activeAuthId, activeAuthEmail);
 
       try {
         const res = await syncAll();
         await refreshCache();
         setLastSyncedAt(res.at);
+        setOfflineMode(false);
+        const { data } = await supabase.auth.getSession();
+        if (data.session) setSession(data.session);
       } catch (error) {
         const msg = getErrorMessage(error);
         setSyncError(msg);
+        setOfflineMode(true);
         showToast(
           'warning',
-          msg.toLowerCase().includes('conexión') ? 'Sin conexión' : 'Sin conexión a la nube',
+          msg.toLowerCase().includes('conexión')
+            ? 'Sin conexión'
+            : 'Sin conexión a la nube',
           'Usando tus datos guardados en el teléfono.',
         );
       } finally {
         setLoading(false);
       }
     })();
-  }, [ready, session, refreshCache, showToast]);
+  }, [ready, activeAuthId, activeAuthEmail, refreshCache, showToast]);
+
+  // Al recuperar conexión o volver del segundo plano, refrescamos token y sincronizamos.
+  useEffect(() => {
+    if (!ready || !activeAuthId || allowed !== true) return;
+
+    const netSub = Network.addNetworkStateListener((state) => {
+      const online =
+        state.isConnected !== false && state.isInternetReachable !== false;
+      if (online) {
+        void (async () => {
+          try {
+            const { data } = await supabase.auth.getSession();
+            if (data.session) setSession(data.session);
+          } catch {
+            // Ignora si aún está estableciendo conexión.
+          }
+          await syncNow({ silent: true });
+        })();
+      } else {
+        setOfflineMode(true);
+      }
+    });
+
+    const appSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') return;
+      void (async () => {
+        if (!(await hasInternetConnection())) {
+          setOfflineMode(true);
+          return;
+        }
+        try {
+          const { data } = await supabase.auth.getSession();
+          if (data.session) setSession(data.session);
+        } catch {
+          // Ignora errores temporales.
+        }
+        await syncNow({ silent: true });
+      })();
+    });
+
+    return () => {
+      netSub.remove();
+      appSub.remove();
+    };
+  }, [ready, activeAuthId, allowed, syncNow]);
 
   useEffect(() => {
     if (!ready || isExpoGo) return;
@@ -402,10 +637,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
-    await supabase.auth.signOut();
+    explicitSignOutRef.current = true;
+    await clearOfflineAuth();
+    setOfflineAuth(null);
+    offlineAuthRef.current = null;
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      // Permite cerrar sesión incluso sin conexión.
+    }
     hydratedFor.current = null;
     setAllowed(null);
     setSession(null);
+    setOfflineMode(false);
   }, []);
 
   const completeOnboarding = useCallback(
@@ -567,9 +811,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const currentUser = useMemo(() => {
-    const email = (session?.user.email ?? '').toLowerCase();
+    const email = activeAuthEmail;
     return users.find((user) => user.email.toLowerCase() === email) ?? null;
-  }, [session, users]);
+  }, [activeAuthEmail, users]);
 
   const partner = useMemo(
     () => users.find((user) => user.id !== currentUser?.id) ?? null,
@@ -590,7 +834,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         created_by: currentUser?.id ?? null,
       });
       setTimerTick((tick) => tick + 1);
-      void syncNow();
+      void syncNow({ silent: true });
       return created.id;
     },
     [currentUser, syncNow],
@@ -610,7 +854,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ) => {
       await completeLocalSessionDetails(id, patch);
       setTimerTick((tick) => tick + 1);
-      void syncNow();
+      void syncNow({ silent: true });
     },
     [syncNow],
   );
@@ -619,7 +863,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (id: string) => {
       await softDeleteLocalSession(id);
       setTimerTick((tick) => tick + 1);
-      void syncNow();
+      void syncNow({ silent: true });
     },
     [syncNow],
   );
@@ -729,6 +973,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [syncNow],
   );
 
+  const isAuthenticated = Boolean(session || offlineAuth);
   const accessToken = session?.access_token ?? '';
 
   const theme = useMemo(
@@ -747,6 +992,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ready,
       loading,
       session,
+      isAuthenticated,
+      offlineMode,
       allowed,
       configured: isSupabaseConfigured,
       settings,
@@ -786,6 +1033,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ready,
       loading,
       session,
+      isAuthenticated,
+      offlineMode,
       allowed,
       settings,
       users,

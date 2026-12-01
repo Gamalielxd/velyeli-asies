@@ -10,18 +10,28 @@ import { Page } from '../../components/Page';
 import { PrimaryButton } from '../../components/PrimaryButton';
 import { useApp } from '../../lib/app-context';
 import { dateKey, formatDuration } from '../../lib/dates';
-import { getLocalSession } from '../../lib/db';
+import {
+  getLocalSession,
+  loadLocalMediaForSession,
+  markLocalMediaDeleteSynced,
+  queueLocalMediaUpload,
+  softDeleteLocalMedia,
+  upsertServerMediaItems,
+} from '../../lib/db';
 import { getErrorMessage } from '../../lib/errors';
 import { resolveCategoryIcon } from '../../lib/icons';
 import {
-  driveMediaUrl,
   loadMediaForSession,
+  persistAssetLocally,
+  resolveMediaImageSource,
+  safeDeleteLocalFile,
   softDeleteMediaItem,
   uploadSessionMedia,
   type PickedMediaAsset,
 } from '../../lib/media';
+import { hasInternetConnection } from '../../lib/sync';
 import { getContrastTextColor } from '../../lib/theme';
-import type { LocalSession, MediaItem } from '../../lib/types';
+import type { LocalMediaItem, LocalSession } from '../../lib/types';
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_PATTERN = /^\d{2}:\d{2}$/;
@@ -75,10 +85,10 @@ export default function SessionDetailScreen() {
   const [notes, setNotes] = useState('');
   const [hadIntimacy, setHadIntimacy] = useState(false);
 
-  const [media, setMedia] = useState<MediaItem[]>([]);
+  const [media, setMedia] = useState<LocalMediaItem[]>([]);
   const [queuedAssets, setQueuedAssets] = useState<PickedMediaAsset[]>([]);
   const [uploadingMedia, setUploadingMedia] = useState(false);
-  const [viewerItem, setViewerItem] = useState<MediaItem | null>(null);
+  const [viewerItem, setViewerItem] = useState<LocalMediaItem | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -120,11 +130,18 @@ export default function SessionDetailScreen() {
         setNotes(found.notes ?? '');
         setHadIntimacy(found.had_intimacy);
 
-        try {
-          const items = await loadMediaForSession(sessionId);
-          if (active) setMedia(items);
-        } catch {
-          // Sin conexión: no bloquea la edición local.
+        const cachedMedia = await loadLocalMediaForSession(sessionId);
+        if (active) setMedia(cachedMedia);
+
+        if (await hasInternetConnection()) {
+          try {
+            const remoteItems = await loadMediaForSession(sessionId);
+            await upsertServerMediaItems(remoteItems);
+            const refreshed = await loadLocalMediaForSession(sessionId);
+            if (active) setMedia(refreshed);
+          } catch {
+            // Sin conexión: mostramos los recuerdos guardados en caché local.
+          }
         }
       } catch (err) {
         if (active) setError(getErrorMessage(err));
@@ -193,24 +210,56 @@ export default function SessionDetailScreen() {
     }
 
     setUploadingMedia(true);
+    let uploadedCount = 0;
+    let queuedCount = 0;
     try {
+      const online = await hasInternetConnection();
       for (const asset of picked) {
-        const uploaded = await uploadSessionMedia(
-          sessionId,
-          asset,
-          currentUser?.id ?? null,
-        );
-        setMedia((prev) => [...prev, uploaded]);
+        if (online) {
+          try {
+            const uploaded = await uploadSessionMedia(
+              sessionId,
+              asset,
+              currentUser?.id ?? null,
+            );
+            await upsertServerMediaItems([uploaded]);
+            uploadedCount++;
+            continue;
+          } catch {
+            // Si falla la red, guardamos localmente para subirlo al reconectar.
+          }
+        }
+
+        const saved = await persistAssetLocally(asset);
+        await queueLocalMediaUpload({
+          session_id: sessionId,
+          local_uri: saved.localUri,
+          media_type: saved.mediaType,
+          mime_type: saved.mimeType,
+          file_size_bytes: saved.fileSize,
+          uploaded_by: currentUser?.id ?? null,
+        });
+        queuedCount++;
       }
-      showToast('success', 'Recuerdos subidos', 'Guardados en tu Google Drive.');
+
+      setMedia(await loadLocalMediaForSession(sessionId));
+      if (uploadedCount > 0 && queuedCount === 0) {
+        showToast('success', 'Recuerdos subidos', 'Guardados en tu Google Drive.');
+      } else if (queuedCount > 0) {
+        showToast(
+          'info',
+          'Guardado en el teléfono',
+          'Se subirá a Google Drive automáticamente cuando tengas conexión.',
+        );
+      }
     } catch (err) {
-      showToast('error', 'No se pudo subir', getErrorMessage(err));
+      showToast('error', 'No se pudo guardar', getErrorMessage(err));
     } finally {
       setUploadingMedia(false);
     }
   }
 
-  function confirmRemoveMedia(item: MediaItem) {
+  function confirmRemoveMedia(item: LocalMediaItem) {
     Alert.alert(
       'Quitar recuerdo',
       '¿Quitar este archivo de la salida? Seguirá en Google Drive.',
@@ -222,9 +271,19 @@ export default function SessionDetailScreen() {
           onPress: () => {
             void (async () => {
               try {
-                await softDeleteMediaItem(item.id);
+                const { wasPendingUpload, localUri } = await softDeleteLocalMedia(item.id);
+                if (localUri) safeDeleteLocalFile(localUri);
                 setMedia((prev) => prev.filter((m) => m.id !== item.id));
                 if (viewerItem?.id === item.id) setViewerItem(null);
+
+                if (!wasPendingUpload && (await hasInternetConnection())) {
+                  try {
+                    await softDeleteMediaItem(item.id);
+                    await markLocalMediaDeleteSynced(item.id);
+                  } catch {
+                    // Quedó marcado como PENDING_DELETE para sincronizar al reconectar.
+                  }
+                }
                 showToast('success', 'Recuerdo quitado');
               } catch (err) {
                 showToast('error', 'Error al quitar', getErrorMessage(err));
@@ -264,11 +323,44 @@ export default function SessionDetailScreen() {
 
       if (queuedAssets.length > 0) {
         setUploadingMedia(true);
+        let offlineSaved = 0;
         try {
+          const online = await hasInternetConnection();
           for (const asset of queuedAssets) {
-            await uploadSessionMedia(targetId, asset, currentUser?.id ?? null);
+            if (online) {
+              try {
+                const uploaded = await uploadSessionMedia(
+                  targetId,
+                  asset,
+                  currentUser?.id ?? null,
+                );
+                await upsertServerMediaItems([uploaded]);
+                continue;
+              } catch {
+                // Guarda localmente si la red falla durante la subida.
+              }
+            }
+            const saved = await persistAssetLocally(asset);
+            await queueLocalMediaUpload({
+              session_id: targetId,
+              local_uri: saved.localUri,
+              media_type: saved.mediaType,
+              mime_type: saved.mimeType,
+              file_size_bytes: saved.fileSize,
+              uploaded_by: currentUser?.id ?? null,
+            });
+            offlineSaved++;
           }
           setQueuedAssets([]);
+          if (offlineSaved > 0) {
+            showToast(
+              'info',
+              'Salida y fotos guardadas',
+              'Las fotos se subirán automáticamente al volver la conexión.',
+            );
+            router.back();
+            return;
+          }
         } catch (uploadErr) {
           showToast(
             'warning',
@@ -523,7 +615,7 @@ export default function SessionDetailScreen() {
         {media.length > 0 ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {media.map((item) => {
-              const uri = driveMediaUrl(item.drive_file_id, accessToken);
+              const source = resolveMediaImageSource(item, accessToken);
               return (
                 <View
                   key={item.id}
@@ -533,12 +625,14 @@ export default function SessionDetailScreen() {
                     onPress={() => setViewerItem(item)}
                     style={{ flex: 1, backgroundColor: theme.background_color }}
                   >
-                    <Image
-                      source={{ uri }}
-                      style={{ width: '100%', height: '100%' }}
-                      contentFit="cover"
-                      cachePolicy="memory-disk"
-                    />
+                    {source ? (
+                      <Image
+                        source={source}
+                        style={{ width: '100%', height: '100%' }}
+                        contentFit="cover"
+                        cachePolicy="memory-disk"
+                      />
+                    ) : null}
                     {item.media_type === 'VIDEO' ? (
                       <View
                         style={{
@@ -550,6 +644,23 @@ export default function SessionDetailScreen() {
                         }}
                       >
                         <Ionicons name="play-circle" size={28} color="#FFFFFF" />
+                      </View>
+                    ) : null}
+                    {item.upload_status === 'PENDING_UPLOAD' ? (
+                      <View
+                        style={{
+                          position: 'absolute',
+                          left: 4,
+                          bottom: 4,
+                          paddingHorizontal: 6,
+                          paddingVertical: 2,
+                          borderRadius: 6,
+                          backgroundColor: 'rgba(15,23,42,0.78)',
+                        }}
+                      >
+                        <Text style={{ color: '#FFFFFF', fontSize: 9, fontWeight: '700' }}>
+                          Local
+                        </Text>
                       </View>
                     ) : null}
                   </Pressable>
@@ -654,11 +765,10 @@ export default function SessionDetailScreen() {
         >
           {viewerItem ? (
             <Image
-              source={{
-                uri: driveMediaUrl(viewerItem.drive_file_id, accessToken),
-              }}
+              source={resolveMediaImageSource(viewerItem, accessToken)}
               style={{ width: '100%', height: '78%' }}
               contentFit="contain"
+              cachePolicy="memory-disk"
             />
           ) : null}
           {viewerUploader ? (

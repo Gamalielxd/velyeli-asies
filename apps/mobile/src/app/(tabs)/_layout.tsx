@@ -14,7 +14,7 @@ export default function TabsLayout() {
   const {
     ready,
     loading,
-    session,
+    isAuthenticated,
     allowed,
     settings,
     theme,
@@ -40,7 +40,7 @@ export default function TabsLayout() {
   }, []);
 
   if (!ready || loading) return <FullScreenLoader />;
-  if (!session || allowed !== true) return <Redirect href="/login" />;
+  if (!isAuthenticated || allowed !== true) return <Redirect href="/login" />;
   if (!settings?.onboarding_completed) return <Redirect href="/onboarding" />;
   if (locked === null) return <FullScreenLoader />;
 

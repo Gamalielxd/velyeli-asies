@@ -113,6 +113,18 @@ export interface LocalSession extends Session {
   sync_status: SyncStatus;
 }
 
+export interface LocalMediaItem extends MediaItem {
+  local_uri: string | null;
+  upload_status: UploadStatus;
+  sync_status: SyncStatus;
+}
+
+export interface OfflineAuth {
+  userId: string;
+  email: string;
+  savedAt: string;
+}
+
 export interface CacheSnapshot {
   settings: AppSettings | null;
   users: AllowedUser[];

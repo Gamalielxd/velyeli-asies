@@ -8,7 +8,7 @@ export const sessionGuard: CanActivateFn = async () => {
   const router = inject(Router);
 
   await auth.ready;
-  if (!auth.session()) return router.parseUrl('/login');
+  if (!auth.isAuthenticated()) return router.parseUrl('/login');
 
   const allowed = await auth.verifyAccess();
   if (!allowed) {
@@ -22,7 +22,11 @@ export const onboardingNeededGuard: CanActivateFn = async () => {
   const settings = inject(SettingsService);
   const router = inject(Router);
 
-  await settings.ensureLoaded();
+  try {
+    await settings.ensureLoaded();
+  } catch {
+    // Si estamos offline y ya había caché, continuamos con los datos locales.
+  }
   if (!settings.settings()?.onboarding_completed) {
     return router.parseUrl('/onboarding');
   }
@@ -33,7 +37,11 @@ export const onboardingCompletedGuard: CanActivateFn = async () => {
   const settings = inject(SettingsService);
   const router = inject(Router);
 
-  await settings.ensureLoaded();
+  try {
+    await settings.ensureLoaded();
+  } catch {
+    // Continúa con el estado en caché si no hay red.
+  }
   if (settings.settings()?.onboarding_completed) {
     return router.parseUrl('/');
   }

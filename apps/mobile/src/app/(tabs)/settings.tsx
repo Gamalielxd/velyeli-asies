@@ -15,7 +15,7 @@ import {
   setBiometricEnabled,
 } from '../../lib/biometrics';
 import { monthName } from '../../lib/dates';
-import { pendingLocalSessions } from '../../lib/db';
+import { pendingLocalMediaUploads, pendingLocalSessions } from '../../lib/db';
 import { getErrorMessage } from '../../lib/errors';
 import { CATEGORY_ICONS, resolveCategoryIcon } from '../../lib/icons';
 import { getContrastTextColor } from '../../lib/theme';
@@ -119,12 +119,14 @@ export default function SettingsScreen() {
   const [saving, setSaving] = useState(false);
 
   const refreshLocalMeta = useCallback(async () => {
-    const [pendingList, bioAvailable, bioEnabled] = await Promise.all([
-      pendingLocalSessions(),
-      biometricsAvailable(),
-      isBiometricEnabled(),
-    ]);
-    setPendingSyncCount(pendingList.length);
+    const [pendingList, pendingMedia, bioAvailable, bioEnabled] =
+      await Promise.all([
+        pendingLocalSessions(),
+        pendingLocalMediaUploads(),
+        biometricsAvailable(),
+        isBiometricEnabled(),
+      ]);
+    setPendingSyncCount(pendingList.length + pendingMedia.length);
     setCanUseBiometrics(bioAvailable);
     setBiometricOn(bioEnabled);
   }, []);

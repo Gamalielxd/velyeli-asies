@@ -1,6 +1,7 @@
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { SupabaseService } from './supabase.service';
 import { SettingsService } from './settings.service';
+import { OfflineCacheService } from './offline-cache.service';
 import {
   MonthlyThemeLink,
   Theme,
@@ -14,9 +15,12 @@ import { getContrastTextColor, resolveActiveTheme } from './theme.utils';
 export class ThemesService {
   private readonly supabase = inject(SupabaseService).client;
   private readonly settings = inject(SettingsService);
+  private readonly cache = inject(OfflineCacheService);
 
-  readonly themes = signal<Theme[]>([]);
-  readonly monthly = signal<MonthlyThemeLink[]>([]);
+  readonly themes = signal<Theme[]>(this.cache.get<Theme[]>('themes') ?? []);
+  readonly monthly = signal<MonthlyThemeLink[]>(
+    this.cache.get<MonthlyThemeLink[]>('monthly_themes') ?? [],
+  );
   readonly loaded = signal(false);
 
   readonly activeTheme = computed(() =>
@@ -37,24 +41,36 @@ export class ThemesService {
   async load(force = false): Promise<void> {
     if (this.loaded() && !force) return;
 
-    const [themesRes, monthlyRes] = await Promise.all([
-      this.supabase
-        .from('themes')
-        .select('*')
-        .is('deleted_at', null)
-        .order('created_at', { ascending: true }),
-      this.supabase
-        .from('monthly_themes')
-        .select('*')
-        .order('month_number', { ascending: true }),
-    ]);
+    try {
+      const [themesRes, monthlyRes] = await Promise.all([
+        this.supabase
+          .from('themes')
+          .select('*')
+          .is('deleted_at', null)
+          .order('created_at', { ascending: true }),
+        this.supabase
+          .from('monthly_themes')
+          .select('*')
+          .order('month_number', { ascending: true }),
+      ]);
 
-    if (themesRes.error) throw themesRes.error;
-    if (monthlyRes.error) throw monthlyRes.error;
+      if (themesRes.error) throw themesRes.error;
+      if (monthlyRes.error) throw monthlyRes.error;
 
-    this.themes.set((themesRes.data ?? []) as Theme[]);
-    this.monthly.set((monthlyRes.data ?? []) as MonthlyThemeLink[]);
-    this.loaded.set(true);
+      const themes = (themesRes.data ?? []) as Theme[];
+      const monthly = (monthlyRes.data ?? []) as MonthlyThemeLink[];
+      this.themes.set(themes);
+      this.monthly.set(monthly);
+      this.cache.set('themes', themes);
+      this.cache.set('monthly_themes', monthly);
+      this.loaded.set(true);
+    } catch (err) {
+      if (this.themes().length > 0 || this.monthly().length > 0) {
+        this.loaded.set(true);
+        return;
+      }
+      throw err;
+    }
   }
 
   async createTheme(input: ThemeInput): Promise<Theme> {

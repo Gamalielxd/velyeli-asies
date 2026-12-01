@@ -6,8 +6,11 @@ import {
   CacheSnapshot,
   Category,
   ImportantDate,
+  LocalMediaItem,
   LocalSession,
+  MediaItem,
   MonthlyThemeLink,
+  OfflineAuth,
   Session,
   Theme,
 } from './types';
@@ -404,44 +407,46 @@ export async function upsertServerSessions(sessions: Session[]): Promise<void> {
   if (!sessions.length) return;
   const db = await getDb();
 
-  for (const session of sessions) {
-    const local = await db.getFirstAsync<{ sync_status: string }>(
-      'select sync_status from sessions where id = ?',
-      session.id,
-    );
-    if (local?.sync_status === 'PENDING_SYNC') continue;
+  await db.withExclusiveTransactionAsync(async () => {
+    for (const session of sessions) {
+      const local = await db.getFirstAsync<{ sync_status: string }>(
+        'select sync_status from sessions where id = ?',
+        session.id,
+      );
+      if (local?.sync_status === 'PENDING_SYNC') continue;
 
-    await db.runAsync(
-      `insert into sessions (
-        id, category_id, title, started_at, ended_at, status, had_intimacy,
-        notes, created_by, created_at, updated_at, deleted_at, sync_status
-      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SYNCED')
-      on conflict(id) do update set
-        category_id = excluded.category_id,
-        title = excluded.title,
-        started_at = excluded.started_at,
-        ended_at = excluded.ended_at,
-        status = excluded.status,
-        had_intimacy = excluded.had_intimacy,
-        notes = excluded.notes,
-        created_by = excluded.created_by,
-        updated_at = excluded.updated_at,
-        deleted_at = excluded.deleted_at,
-        sync_status = 'SYNCED'`,
-      session.id,
-      session.category_id,
-      session.title,
-      session.started_at,
-      session.ended_at,
-      session.status,
-      session.had_intimacy ? 1 : 0,
-      session.notes,
-      session.created_by,
-      session.created_at,
-      session.updated_at,
-      session.deleted_at,
-    );
-  }
+      await db.runAsync(
+        `insert into sessions (
+          id, category_id, title, started_at, ended_at, status, had_intimacy,
+          notes, created_by, created_at, updated_at, deleted_at, sync_status
+        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SYNCED')
+        on conflict(id) do update set
+          category_id = excluded.category_id,
+          title = excluded.title,
+          started_at = excluded.started_at,
+          ended_at = excluded.ended_at,
+          status = excluded.status,
+          had_intimacy = excluded.had_intimacy,
+          notes = excluded.notes,
+          created_by = excluded.created_by,
+          updated_at = excluded.updated_at,
+          deleted_at = excluded.deleted_at,
+          sync_status = 'SYNCED'`,
+        session.id,
+        session.category_id,
+        session.title,
+        session.started_at,
+        session.ended_at,
+        session.status,
+        session.had_intimacy ? 1 : 0,
+        session.notes,
+        session.created_by,
+        session.created_at,
+        session.updated_at,
+        session.deleted_at,
+      );
+    }
+  });
 }
 
 export async function markSessionsSynced(ids: string[]): Promise<void> {
@@ -477,30 +482,277 @@ export async function setSyncState(
   );
 }
 
+export async function deleteSyncState(tableName: string): Promise<void> {
+  const db = await getDb();
+  await db.runAsync('delete from sync_state where table_name = ?', tableName);
+}
+
+export async function saveOfflineAuth(userId: string, email: string): Promise<void> {
+  const payload: OfflineAuth = {
+    userId,
+    email: email.toLowerCase(),
+    savedAt: new Date().toISOString(),
+  };
+  await setSyncState('offline_auth', JSON.stringify(payload));
+}
+
+export async function loadOfflineAuth(): Promise<OfflineAuth | null> {
+  const raw = await getSyncState('offline_auth');
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<OfflineAuth>;
+    if (!parsed.userId || !parsed.email) return null;
+    return {
+      userId: parsed.userId,
+      email: parsed.email.toLowerCase(),
+      savedAt: parsed.savedAt ?? '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function clearOfflineAuth(): Promise<void> {
+  await deleteSyncState('offline_auth');
+}
+
+export async function getLastSyncedAt(): Promise<string | null> {
+  return getSyncState('last_synced_at');
+}
+
+export async function setLastSyncedAt(at: string): Promise<void> {
+  await setSyncState('last_synced_at', at);
+}
+
+export async function countLocalSessions(): Promise<number> {
+  const db = await getDb();
+  const row = await db.getFirstAsync<{ count: number }>(
+    'select count(*) as count from sessions',
+  );
+  return row?.count ?? 0;
+}
+
+export async function loadLocalMediaForSession(
+  sessionId: string,
+): Promise<LocalMediaItem[]> {
+  const db = await getDb();
+  return db.getAllAsync<LocalMediaItem>(
+    `select * from media_items
+     where session_id = ? and deleted_at is null and sync_status != 'PENDING_DELETE'
+     order by created_at asc`,
+    sessionId,
+  );
+}
+
+export async function upsertServerMediaItems(items: MediaItem[]): Promise<void> {
+  if (!items.length) return;
+  const db = await getDb();
+  await db.withExclusiveTransactionAsync(async () => {
+    for (const item of items) {
+      const existing = await db.getFirstAsync<{
+        sync_status: string;
+        upload_status: string;
+        local_uri: string | null;
+      }>(
+        'select sync_status, upload_status, local_uri from media_items where id = ?',
+        item.id,
+      );
+      if (
+        existing?.sync_status === 'PENDING_DELETE' ||
+        existing?.upload_status === 'PENDING_UPLOAD'
+      ) {
+        continue;
+      }
+
+      await db.runAsync(
+        `insert into media_items (
+          id, session_id, drive_file_id, thumbnail_drive_file_id, media_type,
+          mime_type, file_size_bytes, uploaded_by, captured_at, created_at,
+          updated_at, deleted_at, local_uri, upload_status, sync_status
+        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SYNCED', 'SYNCED')
+        on conflict(id) do update set
+          session_id = excluded.session_id,
+          drive_file_id = excluded.drive_file_id,
+          thumbnail_drive_file_id = excluded.thumbnail_drive_file_id,
+          media_type = excluded.media_type,
+          mime_type = excluded.mime_type,
+          file_size_bytes = excluded.file_size_bytes,
+          uploaded_by = excluded.uploaded_by,
+          captured_at = excluded.captured_at,
+          updated_at = excluded.updated_at,
+          deleted_at = excluded.deleted_at,
+          upload_status = 'SYNCED',
+          sync_status = 'SYNCED'`,
+        item.id,
+        item.session_id,
+        item.drive_file_id,
+        item.thumbnail_drive_file_id,
+        item.media_type,
+        item.mime_type,
+        item.file_size_bytes,
+        item.uploaded_by,
+        item.captured_at,
+        item.created_at,
+        item.updated_at,
+        item.deleted_at,
+        existing?.local_uri ?? null,
+      );
+    }
+  });
+}
+
+export async function queueLocalMediaUpload(input: {
+  session_id: string;
+  local_uri: string;
+  media_type: 'IMAGE' | 'VIDEO';
+  mime_type: string;
+  file_size_bytes: number;
+  uploaded_by: string | null;
+}): Promise<LocalMediaItem> {
+  const db = await getDb();
+  const id = Crypto.randomUUID();
+  const now = new Date().toISOString();
+
+  await db.runAsync(
+    `insert into media_items (
+      id, session_id, drive_file_id, thumbnail_drive_file_id, media_type,
+      mime_type, file_size_bytes, uploaded_by, captured_at, created_at,
+      updated_at, deleted_at, local_uri, upload_status, sync_status
+    ) values (?, ?, '', null, ?, ?, ?, ?, ?, ?, ?, null, ?, 'PENDING_UPLOAD', 'PENDING_SYNC')`,
+    id,
+    input.session_id,
+    input.media_type,
+    input.mime_type,
+    input.file_size_bytes,
+    input.uploaded_by,
+    now,
+    now,
+    now,
+    input.local_uri,
+  );
+
+  return {
+    id,
+    session_id: input.session_id,
+    drive_file_id: '',
+    thumbnail_drive_file_id: null,
+    media_type: input.media_type,
+    mime_type: input.mime_type,
+    file_size_bytes: input.file_size_bytes,
+    uploaded_by: input.uploaded_by,
+    captured_at: now,
+    created_at: now,
+    updated_at: now,
+    deleted_at: null,
+    local_uri: input.local_uri,
+    upload_status: 'PENDING_UPLOAD',
+    sync_status: 'PENDING_SYNC',
+  };
+}
+
+export async function pendingLocalMediaUploads(): Promise<LocalMediaItem[]> {
+  const db = await getDb();
+  return db.getAllAsync<LocalMediaItem>(
+    `select * from media_items
+     where upload_status = 'PENDING_UPLOAD' and deleted_at is null
+     order by created_at asc`,
+  );
+}
+
+export async function replaceQueuedMediaWithSynced(
+  localId: string,
+  synced: MediaItem,
+): Promise<void> {
+  const db = await getDb();
+  await db.withExclusiveTransactionAsync(async () => {
+    await db.runAsync('delete from media_items where id = ?', localId);
+    await db.runAsync(
+      `insert or replace into media_items (
+        id, session_id, drive_file_id, thumbnail_drive_file_id, media_type,
+        mime_type, file_size_bytes, uploaded_by, captured_at, created_at,
+        updated_at, deleted_at, local_uri, upload_status, sync_status
+      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 'SYNCED', 'SYNCED')`,
+      synced.id,
+      synced.session_id,
+      synced.drive_file_id,
+      synced.thumbnail_drive_file_id,
+      synced.media_type,
+      synced.mime_type,
+      synced.file_size_bytes,
+      synced.uploaded_by,
+      synced.captured_at,
+      synced.created_at,
+      synced.updated_at,
+      synced.deleted_at,
+    );
+  });
+}
+
+export async function softDeleteLocalMedia(id: string): Promise<{ wasPendingUpload: boolean; localUri: string | null }> {
+  const db = await getDb();
+  const existing = await db.getFirstAsync<{
+    upload_status: string;
+    local_uri: string | null;
+  }>('select upload_status, local_uri from media_items where id = ?', id);
+
+  if (existing?.upload_status === 'PENDING_UPLOAD') {
+    await db.runAsync('delete from media_items where id = ?', id);
+    return { wasPendingUpload: true, localUri: existing.local_uri };
+  }
+
+  const now = new Date().toISOString();
+  await db.runAsync(
+    `update media_items
+     set deleted_at = ?, updated_at = ?, sync_status = 'PENDING_DELETE'
+     where id = ?`,
+    now,
+    now,
+    id,
+  );
+  return { wasPendingUpload: false, localUri: existing?.local_uri ?? null };
+}
+
+export async function pendingLocalMediaDeletes(): Promise<Array<{ id: string; deleted_at: string }>> {
+  const db = await getDb();
+  return db.getAllAsync<{ id: string; deleted_at: string }>(
+    `select id, deleted_at from media_items where sync_status = 'PENDING_DELETE'`,
+  );
+}
+
+export async function markLocalMediaDeleteSynced(id: string): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(
+    `update media_items set sync_status = 'SYNCED' where id = ?`,
+    id,
+  );
+}
+
 export async function saveCache(snapshot: CacheSnapshot): Promise<void> {
   const db = await getDb();
 
-  if (snapshot.settings) {
-    const settings = snapshot.settings;
-    await db.runAsync(
-      `insert or replace into app_settings (
-        id, first_met_date, relationship_start_date, onboarding_completed,
-        theme_mode, active_theme_id, updated_at, sync_status
-      ) values (1, ?, ?, ?, ?, ?, ?, 'SYNCED')`,
-      settings.first_met_date,
-      settings.relationship_start_date,
-      settings.onboarding_completed ? 1 : 0,
-      settings.theme_mode,
-      settings.active_theme_id,
-      settings.updated_at,
-    );
-  }
+  await db.withExclusiveTransactionAsync(async () => {
+    if (snapshot.settings) {
+      const settings = snapshot.settings;
+      await db.runAsync(
+        `insert or replace into app_settings (
+          id, first_met_date, relationship_start_date, onboarding_completed,
+          theme_mode, active_theme_id, updated_at, sync_status
+        ) values (1, ?, ?, ?, ?, ?, ?, 'SYNCED')`,
+        settings.first_met_date,
+        settings.relationship_start_date,
+        settings.onboarding_completed ? 1 : 0,
+        settings.theme_mode,
+        settings.active_theme_id,
+        settings.updated_at,
+      );
+    }
 
-  await replaceUsers(db, snapshot.users);
-  await replaceCategories(db, snapshot.categories);
-  await replaceThemes(db, snapshot.themes);
-  await replaceMonthly(db, snapshot.monthly);
-  await replaceImportantDates(db, snapshot.importantDates);
+    await replaceUsers(db, snapshot.users);
+    await replaceCategories(db, snapshot.categories);
+    await replaceThemes(db, snapshot.themes);
+    await replaceMonthly(db, snapshot.monthly);
+    await replaceImportantDates(db, snapshot.importantDates);
+  });
 }
 
 async function replaceUsers(db: SQLite.SQLiteDatabase, users: AllowedUser[]) {

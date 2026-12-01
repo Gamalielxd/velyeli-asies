@@ -2,6 +2,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { SupabaseService } from './supabase.service';
 import { SettingsService } from './settings.service';
+import { OfflineCacheService } from './offline-cache.service';
 import { Session, SessionInput } from './models';
 import { dateKey, parseDateKey } from './date.utils';
 
@@ -9,9 +10,12 @@ import { dateKey, parseDateKey } from './date.utils';
 export class SessionsService {
   private readonly supabase = inject(SupabaseService).client;
   private readonly settings = inject(SettingsService);
+  private readonly cache = inject(OfflineCacheService);
   private channel: RealtimeChannel | null = null;
 
-  readonly active = signal<Session | null>(null);
+  readonly active = signal<Session | null>(
+    this.cache.get<Session>('active_session'),
+  );
   readonly revision = signal(0);
   readonly realtimeConnected = signal(false);
 
@@ -33,18 +37,27 @@ export class SessionsService {
   }
 
   async refreshActive(): Promise<Session | null> {
-    const { data, error } = await this.supabase
-      .from('sessions')
-      .select('*, categories(*)')
-      .eq('status', 'ACTIVE')
-      .is('deleted_at', null)
-      .order('started_at', { ascending: false })
-      .limit(1)
-      .maybeSingle<Session>();
+    try {
+      const { data, error } = await this.supabase
+        .from('sessions')
+        .select('*, categories(*)')
+        .eq('status', 'ACTIVE')
+        .is('deleted_at', null)
+        .order('started_at', { ascending: false })
+        .limit(1)
+        .maybeSingle<Session>();
 
-    if (error) throw error;
-    this.active.set(data ?? null);
-    return data ?? null;
+      if (error) throw error;
+      this.active.set(data ?? null);
+      if (data) {
+        this.cache.set('active_session', data);
+      } else {
+        this.cache.remove('active_session');
+      }
+      return data ?? null;
+    } catch {
+      return this.active();
+    }
   }
 
   async start(categoryId: string | null = null): Promise<Session> {
@@ -94,17 +107,26 @@ export class SessionsService {
   async loadMonth(year: number, month: number): Promise<Session[]> {
     const start = new Date(year, month - 1, 1);
     const end = new Date(year, month, 1);
+    const cacheKey = `sessions_month_${year}_${String(month).padStart(2, '0')}`;
 
-    const { data, error } = await this.supabase
-      .from('sessions')
-      .select('*, categories(*)')
-      .is('deleted_at', null)
-      .gte('started_at', start.toISOString())
-      .lt('started_at', end.toISOString())
-      .order('started_at', { ascending: true });
+    try {
+      const { data, error } = await this.supabase
+        .from('sessions')
+        .select('*, categories(*)')
+        .is('deleted_at', null)
+        .gte('started_at', start.toISOString())
+        .lt('started_at', end.toISOString())
+        .order('started_at', { ascending: true });
 
-    if (error) throw error;
-    return (data ?? []) as Session[];
+      if (error) throw error;
+      const list = (data ?? []) as Session[];
+      this.cache.set(cacheKey, list);
+      return list;
+    } catch (err) {
+      const cached = this.cache.get<Session[]>(cacheKey);
+      if (cached) return cached;
+      throw err;
+    }
   }
 
   async loadDay(key: string): Promise<Session[]> {
@@ -112,40 +134,65 @@ export class SessionsService {
     const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
     const end = new Date(start);
     end.setDate(end.getDate() + 1);
+    const cacheKey = `sessions_day_${key}`;
 
-    const { data, error } = await this.supabase
-      .from('sessions')
-      .select('*, categories(*)')
-      .is('deleted_at', null)
-      .gte('started_at', start.toISOString())
-      .lt('started_at', end.toISOString())
-      .order('started_at', { ascending: true });
+    try {
+      const { data, error } = await this.supabase
+        .from('sessions')
+        .select('*, categories(*)')
+        .is('deleted_at', null)
+        .gte('started_at', start.toISOString())
+        .lt('started_at', end.toISOString())
+        .order('started_at', { ascending: true });
 
-    if (error) throw error;
-    return (data ?? []) as Session[];
+      if (error) throw error;
+      const list = (data ?? []) as Session[];
+      this.cache.set(cacheKey, list);
+      return list;
+    } catch (err) {
+      const cached = this.cache.get<Session[]>(cacheKey);
+      if (cached) return cached;
+      const monthKey = `sessions_month_${date.getFullYear()}_${String(date.getMonth() + 1).padStart(2, '0')}`;
+      const monthCached = this.cache.get<Session[]>(monthKey);
+      if (monthCached) {
+        return monthCached.filter((s) => this.dayKeyOf(s) === key);
+      }
+      throw err;
+    }
   }
 
   async pendingDetails(): Promise<Session[]> {
-    const { data, error } = await this.supabase
-      .from('sessions')
-      .select('*, categories(*)')
-      .eq('status', 'PENDING_DETAILS')
-      .is('deleted_at', null)
-      .order('started_at', { ascending: false });
+    try {
+      const { data, error } = await this.supabase
+        .from('sessions')
+        .select('*, categories(*)')
+        .eq('status', 'PENDING_DETAILS')
+        .is('deleted_at', null)
+        .order('started_at', { ascending: false });
 
-    if (error) throw error;
-    return (data ?? []) as Session[];
+      if (error) throw error;
+      const list = (data ?? []) as Session[];
+      this.cache.set('sessions_pending', list);
+      return list;
+    } catch {
+      return this.cache.get<Session[]>('sessions_pending') ?? [];
+    }
   }
 
   async byId(id: string): Promise<Session | null> {
-    const { data, error } = await this.supabase
-      .from('sessions')
-      .select('*, categories(*)')
-      .eq('id', id)
-      .maybeSingle<Session>();
+    try {
+      const { data, error } = await this.supabase
+        .from('sessions')
+        .select('*, categories(*)')
+        .eq('id', id)
+        .maybeSingle<Session>();
 
-    if (error) throw error;
-    return data ?? null;
+      if (error) throw error;
+      if (data) this.cache.set(`session_${id}`, data);
+      return data ?? null;
+    } catch {
+      return this.cache.get<Session>(`session_${id}`);
+    }
   }
 
   async create(input: SessionInput): Promise<Session> {

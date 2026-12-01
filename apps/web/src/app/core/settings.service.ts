@@ -1,15 +1,21 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { SupabaseService } from './supabase.service';
 import { AuthService } from './auth.service';
+import { OfflineCacheService } from './offline-cache.service';
 import { AllowedUser, AppSettings } from './models';
 
 @Injectable({ providedIn: 'root' })
 export class SettingsService {
   private readonly supabase = inject(SupabaseService).client;
   private readonly auth = inject(AuthService);
+  private readonly cache = inject(OfflineCacheService);
 
-  readonly settings = signal<AppSettings | null>(null);
-  readonly users = signal<AllowedUser[]>([]);
+  readonly settings = signal<AppSettings | null>(
+    this.cache.get<AppSettings>('settings'),
+  );
+  readonly users = signal<AllowedUser[]>(
+    this.cache.get<AllowedUser[]>('users') ?? [],
+  );
   readonly loaded = signal(false);
   readonly currentUser = computed(() => {
     const email = this.auth.userEmail().toLowerCase();
@@ -53,24 +59,36 @@ export class SettingsService {
   }
 
   private async fetchAll(): Promise<void> {
-    const [settingsRes, usersRes] = await Promise.all([
-      this.supabase
-        .from('app_settings')
-        .select('*')
-        .eq('id', 1)
-        .maybeSingle<AppSettings>(),
-      this.supabase
-        .from('allowed_users')
-        .select('*')
-        .order('created_at', { ascending: true }),
-    ]);
+    try {
+      const [settingsRes, usersRes] = await Promise.all([
+        this.supabase
+          .from('app_settings')
+          .select('*')
+          .eq('id', 1)
+          .maybeSingle<AppSettings>(),
+        this.supabase
+          .from('allowed_users')
+          .select('*')
+          .order('created_at', { ascending: true }),
+      ]);
 
-    if (settingsRes.error) throw settingsRes.error;
-    if (usersRes.error) throw usersRes.error;
+      if (settingsRes.error) throw settingsRes.error;
+      if (usersRes.error) throw usersRes.error;
 
-    this.settings.set(settingsRes.data ?? null);
-    this.users.set((usersRes.data ?? []) as AllowedUser[]);
-    this.loaded.set(true);
+      const nextSettings = settingsRes.data ?? null;
+      const nextUsers = (usersRes.data ?? []) as AllowedUser[];
+      this.settings.set(nextSettings);
+      this.users.set(nextUsers);
+      if (nextSettings) this.cache.set('settings', nextSettings);
+      this.cache.set('users', nextUsers);
+      this.loaded.set(true);
+    } catch (err) {
+      if (this.settings() || this.users().length > 0) {
+        this.loaded.set(true);
+        return;
+      }
+      throw err;
+    }
   }
 
   async updateSettings(patch: Partial<AppSettings>): Promise<void> {
@@ -83,6 +101,7 @@ export class SettingsService {
 
     if (error) throw error;
     this.settings.set(data);
+    this.cache.set('settings', data);
   }
 
   async updateUser(id: string, patch: Partial<AllowedUser>): Promise<void> {
@@ -94,7 +113,11 @@ export class SettingsService {
       .single<AllowedUser>();
 
     if (error) throw error;
-    this.users.update((users) => users.map((u) => (u.id === id ? data : u)));
+    this.users.update((users) => {
+      const next = users.map((u) => (u.id === id ? data : u));
+      this.cache.set('users', next);
+      return next;
+    });
   }
 
   async completeOnboarding(payload: {

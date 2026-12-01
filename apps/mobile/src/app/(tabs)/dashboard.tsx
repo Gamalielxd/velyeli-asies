@@ -39,6 +39,7 @@ export default function DashboardScreen() {
     importantDates,
     theme,
     currentUser,
+    offlineMode,
     syncing,
     syncError,
     lastSyncedAt,
@@ -153,7 +154,7 @@ export default function DashboardScreen() {
   const onBackground = getContrastTextColor(theme.background_color);
   const mutedColor = onSurface === '#FFFFFF' ? '#D1D5DB' : '#6B7280';
 
-  const isSynced = Boolean(lastSyncedAt) && !syncError;
+  const isSynced = Boolean(lastSyncedAt) && !syncError && !offlineMode;
 
   async function handleToggleTimer() {
     setBusy(true);
@@ -170,7 +171,7 @@ export default function DashboardScreen() {
         await updateTimerWidget();
       }
       await loadLocal();
-      void syncNow();
+      void syncNow({ silent: true });
     } catch (toggleError) {
       showToast('error', 'No se pudo actualizar', getErrorMessage(toggleError));
     } finally {
@@ -230,7 +231,7 @@ export default function DashboardScreen() {
                   ? 'Sincronizando…'
                   : isSynced
                     ? 'Sincronizado'
-                    : 'Sin conexión'}
+                    : 'Sin conexión · caché local'}
               </Text>
             </View>
           </View>

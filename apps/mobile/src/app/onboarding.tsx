@@ -21,7 +21,7 @@ export default function OnboardingScreen() {
   const {
     ready,
     loading,
-    session,
+    isAuthenticated,
     allowed,
     settings,
     users,
@@ -48,7 +48,7 @@ export default function OnboardingScreen() {
   }, [users, settings]);
 
   if (!ready) return <FullScreenLoader />;
-  if (!session || allowed === false) return <Redirect href="/login" />;
+  if (!isAuthenticated || allowed === false) return <Redirect href="/login" />;
   if (loading || allowed === null) return <FullScreenLoader />;
   if (settings?.onboarding_completed) return <Redirect href="/dashboard" />;
 
