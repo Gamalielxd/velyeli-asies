@@ -393,7 +393,7 @@ describe('DB persistence flows (tiempos, fechas, personalización y Drive)', () 
     expect(fake.client.functions.invoke).toHaveBeenCalledWith(
       'drive-upload-url',
       expect.objectContaining({
-        body: expect.objectContaining({ mimeType: 'image/jpeg' }),
+        body: expect.any(FormData),
       }),
     );
     expect(item.drive_file_id).toBe('drive-file-123456');
