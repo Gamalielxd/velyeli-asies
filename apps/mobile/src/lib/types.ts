@@ -119,6 +119,17 @@ export interface LocalMediaItem extends MediaItem {
   sync_status: SyncStatus;
 }
 
+export interface GameRecord {
+  id: string;
+  user_id: string;
+  year: number;
+  month: number;
+  best_score: number;
+  games_played: number;
+  updated_at: string;
+  sync_status?: SyncStatus;
+}
+
 export interface OfflineAuth {
   userId: string;
   email: string;

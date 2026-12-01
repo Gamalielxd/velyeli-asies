@@ -5,6 +5,7 @@ import {
   AppSettings,
   CacheSnapshot,
   Category,
+  GameRecord,
   ImportantDate,
   LocalMediaItem,
   LocalSession,
@@ -128,6 +129,17 @@ create table if not exists media_items (
 create table if not exists sync_state (
   table_name text primary key,
   last_pulled_at text
+);
+create table if not exists game_records (
+  id text primary key,
+  user_id text not null,
+  year integer not null,
+  month integer not null,
+  best_score integer not null default 0,
+  games_played integer not null default 0,
+  updated_at text not null,
+  sync_status text not null default 'SYNCED',
+  unique (user_id, year, month)
 );
 `;
 
@@ -756,6 +768,149 @@ export async function markLocalMediaDeleteSynced(id: string): Promise<void> {
   await db.runAsync(
     `update media_items set sync_status = 'SYNCED' where id = ?`,
     id,
+  );
+}
+
+export async function loadMonthGameRecords(
+  year: number,
+  month: number,
+): Promise<GameRecord[]> {
+  const db = await getDb();
+  return db.getAllAsync<GameRecord>(
+    `select * from game_records
+     where year = ? and month = ?
+     order by best_score desc, games_played desc`,
+    year,
+    month,
+  );
+}
+
+export async function recordLocalGameScore(
+  userId: string,
+  year: number,
+  month: number,
+  score: number,
+): Promise<{ record: GameRecord; isNewBest: boolean }> {
+  const db = await getDb();
+  const existing = await db.getFirstAsync<GameRecord>(
+    `select * from game_records where user_id = ? and year = ? and month = ?`,
+    userId,
+    year,
+    month,
+  );
+
+  const now = new Date().toISOString();
+  const prevBest = existing?.best_score ?? 0;
+  const isNewBest = score > prevBest;
+  const nextBest = Math.max(prevBest, score);
+  const nextPlayed = (existing?.games_played ?? 0) + 1;
+  const id = existing?.id ?? Crypto.randomUUID();
+
+  await db.runAsync(
+    `insert into game_records (
+      id, user_id, year, month, best_score, games_played, updated_at, sync_status
+    ) values (?, ?, ?, ?, ?, ?, ?, 'PENDING_SYNC')
+    on conflict(user_id, year, month) do update set
+      best_score = excluded.best_score,
+      games_played = excluded.games_played,
+      updated_at = excluded.updated_at,
+      sync_status = 'PENDING_SYNC'`,
+    id,
+    userId,
+    year,
+    month,
+    nextBest,
+    nextPlayed,
+    now,
+  );
+
+  return {
+    record: {
+      id,
+      user_id: userId,
+      year,
+      month,
+      best_score: nextBest,
+      games_played: nextPlayed,
+      updated_at: now,
+      sync_status: 'PENDING_SYNC',
+    },
+    isNewBest,
+  };
+}
+
+export async function pendingLocalGameRecords(): Promise<GameRecord[]> {
+  const db = await getDb();
+  return db.getAllAsync<GameRecord>(
+    `select * from game_records where sync_status = 'PENDING_SYNC'`,
+  );
+}
+
+export async function upsertServerGameRecords(
+  records: GameRecord[],
+): Promise<void> {
+  if (!records.length) return;
+  const db = await getDb();
+  await db.withExclusiveTransactionAsync(async () => {
+    for (const rec of records) {
+      const existing = await db.getFirstAsync<GameRecord>(
+        `select * from game_records where user_id = ? and year = ? and month = ?`,
+        rec.user_id,
+        rec.year,
+        rec.month,
+      );
+      if (existing?.sync_status === 'PENDING_SYNC') {
+        const mergedBest = Math.max(existing.best_score, rec.best_score);
+        const mergedPlayed = Math.max(existing.games_played, rec.games_played);
+        await db.runAsync(
+          `update game_records set best_score = ?, games_played = ? where id = ?`,
+          mergedBest,
+          mergedPlayed,
+          existing.id,
+        );
+        continue;
+      }
+
+      await db.runAsync(
+        `insert into game_records (
+          id, user_id, year, month, best_score, games_played, updated_at, sync_status
+        ) values (?, ?, ?, ?, ?, ?, ?, 'SYNCED')
+        on conflict(user_id, year, month) do update set
+          id = excluded.id,
+          best_score = excluded.best_score,
+          games_played = excluded.games_played,
+          updated_at = excluded.updated_at,
+          sync_status = 'SYNCED'`,
+        rec.id,
+        rec.user_id,
+        rec.year,
+        rec.month,
+        rec.best_score,
+        rec.games_played,
+        rec.updated_at,
+      );
+    }
+  });
+}
+
+export async function markGameRecordSynced(
+  userId: string,
+  year: number,
+  month: number,
+  synced: GameRecord,
+): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(
+    `update game_records
+     set id = ?, best_score = ?, games_played = ?, updated_at = ?, sync_status = 'SYNCED'
+     where user_id = ? and year = ? and month = ?`,
+    synced.id,
+    synced.best_score,
+    synced.games_played,
+    synced.updated_at,
+    userId,
+    year,
+    month,
   );
 }
 

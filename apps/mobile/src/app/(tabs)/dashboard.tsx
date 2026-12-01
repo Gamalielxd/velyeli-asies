@@ -236,6 +236,38 @@ export default function DashboardScreen() {
             </View>
           </View>
         </View>
+
+        <ScalePressable
+          onPress={() => router.push('/game')}
+          scaleTo={0.94}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            paddingHorizontal: 12,
+            paddingVertical: 9,
+            borderRadius: 999,
+            backgroundColor: theme.surface_color,
+            borderWidth: 1.5,
+            borderColor: `${theme.primary_color}45`,
+            shadowColor: theme.primary_color,
+            shadowOpacity: 0.16,
+            shadowRadius: 8,
+            shadowOffset: { width: 0, height: 4 },
+            elevation: 3,
+          }}
+        >
+          <Ionicons name="game-controller" size={16} color={theme.primary_color} />
+          <Text
+            style={{
+              fontSize: 13,
+              fontWeight: '800',
+              color: theme.primary_color,
+            }}
+          >
+            Jugar
+          </Text>
+        </ScalePressable>
       </View>
 
       <FadeSlide delay={50}>

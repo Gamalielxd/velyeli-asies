@@ -2,8 +2,10 @@ import * as Network from 'expo-network';
 import {
   countLocalSessions,
   getSyncState,
+  markGameRecordSynced,
   markLocalMediaDeleteSynced,
   markSessionsSynced,
+  pendingLocalGameRecords,
   pendingLocalMediaDeletes,
   pendingLocalMediaUploads,
   pendingLocalSessions,
@@ -11,6 +13,7 @@ import {
   saveCache,
   setLastSyncedAt,
   setSyncState,
+  upsertServerGameRecords,
   upsertServerMediaItems,
   upsertServerSessions,
 } from './db';
@@ -20,6 +23,7 @@ import {
   AllowedUser,
   AppSettings,
   Category,
+  GameRecord,
   ImportantDate,
   MediaItem,
   MonthlyThemeLink,
@@ -205,6 +209,13 @@ async function runSyncAll(): Promise<SyncResult> {
     // No bloquea la sincronización principal si falla el pull de metadatos de media.
   }
 
+  // Sincroniza récords mensuales del mini juego Flappy Velyeli (sin bloquear si falla).
+  try {
+    await syncGameRecords();
+  } catch {
+    // Se reintentará en la próxima sincronización.
+  }
+
   await setLastSyncedAt(pulledAt);
   return {
     pushed: pushedSessions + pushedMedia,
@@ -286,4 +297,56 @@ async function flushPendingMedia(): Promise<number> {
   }
 
   return count;
+}
+
+async function syncGameRecords(): Promise<void> {
+  const pending = await pendingLocalGameRecords();
+  for (const local of pending) {
+    const { data: remote } = await withTimeout(
+      supabase
+        .from('game_records')
+        .select('*')
+        .eq('user_id', local.user_id)
+        .eq('year', local.year)
+        .eq('month', local.month)
+        .maybeSingle<GameRecord>(),
+    );
+
+    const bestScore = Math.max(local.best_score, remote?.best_score ?? 0);
+    const gamesPlayed = Math.max(local.games_played, remote?.games_played ?? 0);
+
+    const { data: saved, error } = await withTimeout(
+      supabase
+        .from('game_records')
+        .upsert(
+          {
+            user_id: local.user_id,
+            year: local.year,
+            month: local.month,
+            best_score: bestScore,
+            games_played: gamesPlayed,
+          },
+          { onConflict: 'user_id,year,month' },
+        )
+        .select()
+        .single<GameRecord>(),
+    );
+
+    if (!error && saved) {
+      await markGameRecordSynced(local.user_id, local.year, local.month, saved);
+    }
+  }
+
+  const currentYear = new Date().getFullYear();
+  const { data: allRows, error: pullError } = await withTimeout(
+    supabase
+      .from('game_records')
+      .select('*')
+      .gte('year', currentYear - 1)
+      .order('year', { ascending: false })
+      .order('month', { ascending: false }),
+  );
+  if (!pullError && allRows) {
+    await upsertServerGameRecords(allRows as GameRecord[]);
+  }
 }
