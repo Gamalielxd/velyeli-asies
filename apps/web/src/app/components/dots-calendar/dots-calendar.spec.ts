@@ -75,6 +75,9 @@ describe('DotsCalendar', () => {
 
     fixture.componentRef.setInput('sessions', sessions);
     fixture.componentRef.setInput('importantDates', dates);
+    fixture.componentRef.setInput('dayPhotos', {
+      '2026-05-10': 'https://example.com/photo.jpg',
+    });
     fixture.detectChanges();
 
     const cells = fixture.componentInstance.cells();
@@ -85,6 +88,8 @@ describe('DotsCalendar', () => {
     const may25 = cells.find((c) => c.key === '2026-05-25');
 
     expect(may10?.dots.map((d) => d.color)).toEqual(['#FF5C8A']);
+    expect(may10?.photoUrl).toBe('https://example.com/photo.jpg');
+    expect(may14?.photoUrl).toBeNull();
     expect(may14?.hasEvent).toBe(true);
     // Completed on May 5 -> next occurrences are May 15 and May 25, NOT May 5
     expect(may05?.hasEvent).toBe(false);

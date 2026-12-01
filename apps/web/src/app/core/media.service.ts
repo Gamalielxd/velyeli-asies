@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { SupabaseService } from './supabase.service';
 import { AuthService } from './auth.service';
 import { SettingsService } from './settings.service';
+import { OfflineCacheService } from './offline-cache.service';
 import { environment } from '../../environments/environment';
 import { MediaItem } from './models';
 
@@ -10,17 +11,77 @@ export class MediaService {
   private readonly supabase = inject(SupabaseService).client;
   private readonly auth = inject(AuthService);
   private readonly settings = inject(SettingsService);
+  private readonly cache = inject(OfflineCacheService);
 
   async loadForSession(sessionId: string): Promise<MediaItem[]> {
-    const { data, error } = await this.supabase
-      .from('media_items')
-      .select('*')
-      .eq('session_id', sessionId)
-      .is('deleted_at', null)
-      .order('created_at', { ascending: true });
+    const cacheKey = `media_session_${sessionId}`;
+    try {
+      const { data, error } = await this.supabase
+        .from('media_items')
+        .select('*')
+        .eq('session_id', sessionId)
+        .is('deleted_at', null)
+        .order('created_at', { ascending: true });
 
-    if (error) throw error;
-    return (data ?? []) as MediaItem[];
+      if (error) throw error;
+      const list = (data ?? []) as MediaItem[];
+      this.cache.set(cacheKey, list);
+      return list;
+    } catch (err) {
+      const cached = this.cache.get<MediaItem[]>(cacheKey);
+      if (cached) return cached;
+      throw err;
+    }
+  }
+
+  async loadFirstImagesBySessionIds(
+    sessionIds: string[],
+  ): Promise<Record<string, string>> {
+    if (!sessionIds.length) return {};
+    const token = (await this.auth.accessToken()) ?? '';
+    const cacheKey = `media_covers_${sessionIds.slice().sort().join('_').slice(0, 120)}`;
+
+    const buildUrl = (fileId: string) =>
+      `${environment.supabaseUrl}/functions/v1/drive-media?fileId=${encodeURIComponent(
+        fileId,
+      )}&token=${encodeURIComponent(token)}`;
+
+    try {
+      const { data, error } = await this.supabase
+        .from('media_items')
+        .select('session_id, drive_file_id, media_type')
+        .in('session_id', sessionIds)
+        .eq('media_type', 'IMAGE')
+        .is('deleted_at', null)
+        .order('created_at', { ascending: true });
+
+      if (error) throw error;
+
+      const bySession: Record<string, string> = {};
+      for (const row of (data ?? []) as Array<{
+        session_id: string;
+        drive_file_id: string;
+      }>) {
+        if (!bySession[row.session_id] && row.drive_file_id) {
+          bySession[row.session_id] = row.drive_file_id;
+        }
+      }
+      this.cache.set(cacheKey, bySession);
+
+      const urls: Record<string, string> = {};
+      for (const [sid, fileId] of Object.entries(bySession)) {
+        urls[sid] = buildUrl(fileId);
+      }
+      return urls;
+    } catch {
+      const cached = this.cache.get<Record<string, string>>(cacheKey);
+      if (!cached) return {};
+      const urls: Record<string, string> = {};
+      for (const [sid, fileId] of Object.entries(cached)) {
+        urls[sid] = buildUrl(fileId);
+      }
+      return urls;
+    }
   }
 
   async upload(sessionId: string, file: File): Promise<MediaItem> {

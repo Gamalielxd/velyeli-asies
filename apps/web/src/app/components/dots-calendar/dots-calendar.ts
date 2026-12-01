@@ -20,6 +20,7 @@ interface CalendarCell {
   isToday: boolean;
   dots: CalendarDot[];
   hasEvent: boolean;
+  photoUrl: string | null;
 }
 
 @Component({
@@ -39,8 +40,13 @@ interface CalendarCell {
               class="day"
               [class.out]="!cell.inMonth"
               [class.today]="cell.isToday"
+              [class.has-photo]="!!cell.photoUrl"
               (click)="daySelected.emit(cell.key)"
             >
+              @if (cell.photoUrl) {
+                <img class="photo-bg" [src]="cell.photoUrl" alt="" loading="lazy" />
+                <span class="photo-scrim" aria-hidden="true"></span>
+              }
               <span class="num">{{ cell.day }}</span>
               @if (cell.hasEvent) {
                 <span class="event">★</span>
@@ -72,6 +78,7 @@ export class DotsCalendar {
   readonly month = input.required<number>();
   readonly sessions = input<Session[]>([]);
   readonly importantDates = input<ImportantDate[]>([]);
+  readonly dayPhotos = input<Record<string, string>>({});
   readonly daySelected = output<string>();
 
   readonly weekdays = weekdayLabels();
@@ -81,6 +88,7 @@ export class DotsCalendar {
     const month = this.month();
     const sessions = this.sessions();
     const dates = this.importantDates();
+    const photos = this.dayPhotos();
 
     const sessionsByDay = new Map<string, Session[]>();
     for (const session of sessions) {
@@ -163,6 +171,7 @@ export class DotsCalendar {
         isToday: key === todayKey,
         dots: dots.slice(0, 3),
         hasEvent: key ? eventKeys.has(key) : false,
+        photoUrl: key ? (photos[key] ?? null) : null,
       });
     }
     return cells;

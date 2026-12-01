@@ -10,9 +10,10 @@ import { DotsCalendar } from '../../components/dots-calendar/dots-calendar';
 import { SessionsService } from '../../core/sessions.service';
 import { CategoriesService } from '../../core/categories.service';
 import { ImportantDatesService } from '../../core/important-dates.service';
+import { MediaService } from '../../core/media.service';
 import { Session } from '../../core/models';
 import { categoryIconPath } from '../../core/category-icons';
-import { formatHours, monthName } from '../../core/date.utils';
+import { dateKey, formatHours, monthName } from '../../core/date.utils';
 
 @Component({
   selector: 'app-calendar',
@@ -48,6 +49,7 @@ import { formatHours, monthName } from '../../core/date.utils';
       [month]="month()"
       [sessions]="sessions()"
       [importantDates]="importantDates.dates()"
+      [dayPhotos]="dayPhotos()"
       (daySelected)="openDay($event)"
     />
 
@@ -79,9 +81,14 @@ import { formatHours, monthName } from '../../core/date.utils';
       <div class="days">
         @for (group of grouped(); track group.key) {
           <button type="button" class="day-row" (click)="openDay(group.key)">
-            <div>
-              <strong>{{ group.label }}</strong>
-              <p>{{ group.sessions.length }} salida(s) · {{ formatHours(group.hours) }}</p>
+            <div class="day-row-left">
+              @if (dayPhotos()[group.key]; as thumb) {
+                <img class="day-thumb" [src]="thumb" alt="" loading="lazy" />
+              }
+              <div>
+                <strong>{{ group.label }}</strong>
+                <p>{{ group.sessions.length }} salida(s) · {{ formatHours(group.hours) }}</p>
+              </div>
             </div>
             <span class="arrow">›</span>
           </button>
@@ -100,12 +107,14 @@ export class CalendarPage {
   readonly categories = inject(CategoriesService);
   readonly importantDates = inject(ImportantDatesService);
   private readonly sessionsService = inject(SessionsService);
+  private readonly mediaService = inject(MediaService);
   private readonly router = inject(Router);
 
   readonly today = new Date();
   readonly year = signal(this.today.getFullYear());
   readonly month = signal(this.today.getMonth() + 1);
   readonly sessions = signal<Session[]>([]);
+  readonly dayPhotos = signal<Record<string, string>>({});
   readonly error = signal<string | null>(null);
 
   readonly monthHours = computed(() =>
@@ -169,7 +178,21 @@ export class CalendarPage {
     this.error.set(null);
     try {
       await Promise.all([this.categories.load(), this.importantDates.load()]);
-      this.sessions.set(await this.sessionsService.loadMonth(this.year(), this.month()));
+      const rows = await this.sessionsService.loadMonth(this.year(), this.month());
+      this.sessions.set(rows);
+
+      const sessionPhotoUrls = await this.mediaService.loadFirstImagesBySessionIds(
+        rows.map((s) => s.id),
+      );
+      const photosByDay: Record<string, string> = {};
+      for (const session of rows) {
+        const key = dateKey(new Date(session.started_at));
+        const url = sessionPhotoUrls[session.id];
+        if (url && !photosByDay[key]) {
+          photosByDay[key] = url;
+        }
+      }
+      this.dayPhotos.set(photosByDay);
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : String(err));
     }

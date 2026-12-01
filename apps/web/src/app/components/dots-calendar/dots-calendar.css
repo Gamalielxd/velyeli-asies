@@ -34,6 +34,7 @@
   border: 0;
   background: transparent;
   border-radius: 13px;
+  overflow: hidden;
   color: inherit;
   cursor: pointer;
   display: flex;
@@ -45,7 +46,45 @@
   padding: 2px;
   transition:
     transform 0.18s var(--ease-spring),
-    background-color 0.2s ease;
+    background-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.day.has-photo {
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.18);
+}
+
+.day.has-photo:hover {
+  background: transparent;
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.26);
+}
+
+.photo-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+  transition: transform 0.3s ease;
+}
+
+.day.has-photo:hover .photo-bg {
+  transform: scale(1.06);
+}
+
+.photo-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(
+    to bottom,
+    rgba(15, 23, 42, 0.42) 0%,
+    rgba(15, 23, 42, 0.18) 48%,
+    rgba(15, 23, 42, 0.62) 100%
+  );
+  pointer-events: none;
 }
 
 .day:hover:not(.empty) {
@@ -67,29 +106,52 @@
 }
 
 .day.today {
-  outline: 2px solid var(--color-primary);
-  outline-offset: -2px;
+  outline: 2.5px solid var(--color-primary);
+  outline-offset: -2.5px;
 }
 
 .num {
+  position: relative;
+  z-index: 2;
   font-size: 0.85rem;
   font-weight: 600;
 }
 
+.day.has-photo .num {
+  font-weight: 800;
+  text-shadow: 0 1px 4px rgba(15, 23, 42, 0.72);
+}
+
 .event {
   position: absolute;
+  z-index: 2;
   top: 3px;
   right: 5px;
   font-size: 0.55rem;
   color: var(--color-primary);
 }
 
+.day.has-photo .event {
+  color: #fde68a;
+  text-shadow: 0 1px 3px rgba(15, 23, 42, 0.7);
+}
+
 .dots {
+  position: relative;
+  z-index: 2;
   display: flex;
   gap: 2px;
   height: 14px;
   align-items: center;
   justify-content: center;
+}
+
+.day.has-photo .dots {
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  padding: 1px 5px;
+  border-radius: 999px;
 }
 
 .dot-icon {

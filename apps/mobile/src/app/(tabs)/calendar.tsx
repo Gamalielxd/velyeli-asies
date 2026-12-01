@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
+import { Image, type ImageSource } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { FadeSlide } from '../../components/Motion';
 import { Page } from '../../components/Page';
 import { PrimaryButton } from '../../components/PrimaryButton';
@@ -14,10 +15,15 @@ import {
   monthName,
   parseDateKey,
 } from '../../lib/dates';
-import { dayKeyOf, loadMonthLocal } from '../../lib/db';
+import {
+  dayKeyOf,
+  loadFirstLocalImagesForSessions,
+  loadMonthLocal,
+} from '../../lib/db';
 import { resolveCategoryIcon, type IoniconName } from '../../lib/icons';
+import { resolveMediaImageSource } from '../../lib/media';
 import { getContrastTextColor } from '../../lib/theme';
-import type { LocalSession } from '../../lib/types';
+import type { LocalMediaItem, LocalSession } from '../../lib/types';
 
 const WEEKDAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 
@@ -32,23 +38,37 @@ interface CalendarCell {
   isToday: boolean;
   markers: CalendarMarker[];
   hasEvent: boolean;
+  photoSource: ImageSource | null;
 }
 
 export default function CalendarScreen() {
   const router = useRouter();
-  const { categories, importantDates, users, theme, syncing, timerTick, syncNow } =
-    useApp();
+  const {
+    categories,
+    importantDates,
+    users,
+    theme,
+    accessToken,
+    syncing,
+    timerTick,
+    syncNow,
+  } = useApp();
 
   const today = useMemo(() => new Date(), []);
   const [year, setYear] = useState(today.getFullYear());
   const [month, setMonth] = useState(today.getMonth() + 1);
   const [selectedKey, setSelectedKey] = useState(() => dateKey(new Date()));
   const [sessions, setSessions] = useState<LocalSession[]>([]);
+  const [sessionPhotos, setSessionPhotos] = useState<
+    Record<string, Pick<LocalMediaItem, 'drive_file_id' | 'local_uri'>>
+  >({});
   const [refreshing, setRefreshing] = useState(false);
 
   const loadMonth = useCallback(async () => {
     const rows = await loadMonthLocal(year, month);
     setSessions(rows);
+    const covers = await loadFirstLocalImagesForSessions(rows.map((r) => r.id));
+    setSessionPhotos(covers);
   }, [year, month]);
 
   useFocusEffect(
@@ -154,17 +174,25 @@ export default function CalendarScreen() {
           isToday: false,
           markers: [],
           hasEvent: false,
+          photoSource: null,
         });
         continue;
       }
 
       const key = dateKey(new Date(year, month - 1, dayNumber));
       const markers: CalendarMarker[] = [];
+      let photoSource: ImageSource | null = null;
       for (const session of sessionsByDay.get(key) ?? []) {
         const color = session.category_color ?? '#94A3B8';
         const icon = resolveCategoryIcon(session.category_icon);
         if (!markers.some((m) => m.color === color && m.icon === icon)) {
           markers.push({ color, icon });
+        }
+        if (!photoSource) {
+          const cover = sessionPhotos[session.id];
+          if (cover) {
+            photoSource = resolveMediaImageSource(cover, accessToken);
+          }
         }
       }
 
@@ -174,10 +202,11 @@ export default function CalendarScreen() {
         isToday: key === todayKey,
         markers: markers.slice(0, 3),
         hasEvent: eventKeys.has(key),
+        photoSource,
       });
     }
     return grid;
-  }, [year, month, sessionsByDay, importantDates]);
+  }, [year, month, sessionsByDay, importantDates, sessionPhotos, accessToken]);
 
   const selectedSessions = useMemo(
     () => sessionsByDay.get(selectedKey) ?? [],
@@ -354,71 +383,130 @@ export default function CalendarScreen() {
                 return (
                   <View
                     key={`empty-${index}`}
-                    style={{ width: '14.2857%', height: 54 }}
+                    style={{ width: '14.2857%', height: 58, padding: 2 }}
                   />
                 );
               }
 
               const isSelected = cell.key === selectedKey;
+              const hasPhoto = Boolean(cell.photoSource);
               return (
-                <Pressable
+                <View
                   key={cell.key}
-                  onPress={() => setSelectedKey(cell.key!)}
-                  style={{
-                    width: '14.2857%',
-                    height: 54,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    borderRadius: 14,
-                    backgroundColor: isSelected
-                      ? theme.primary_color
-                      : cell.isToday
-                        ? theme.background_color
-                        : 'transparent',
-                    gap: 3,
-                  }}
+                  style={{ width: '14.2857%', height: 58, padding: 2 }}
                 >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
-                    <Text
-                      style={{
-                        fontSize: 14,
-                        fontWeight: isSelected || cell.isToday ? '800' : '600',
-                        color: isSelected ? onPrimary : onSurface,
-                      }}
-                    >
-                      {cell.day}
-                    </Text>
-                    {cell.hasEvent ? (
-                      <Text
-                        style={{
-                          fontSize: 9,
-                          color: isSelected ? onPrimary : theme.primary_color,
-                        }}
-                      >
-                        ★
-                      </Text>
-                    ) : null}
-                  </View>
-
-                  <View
+                  <Pressable
+                    onPress={() => setSelectedKey(cell.key!)}
                     style={{
-                      flexDirection: 'row',
-                      gap: 2,
-                      height: 14,
+                      flex: 1,
                       alignItems: 'center',
                       justifyContent: 'center',
+                      borderRadius: 13,
+                      overflow: 'hidden',
+                      backgroundColor: hasPhoto
+                        ? '#0F172A'
+                        : isSelected
+                          ? theme.primary_color
+                          : cell.isToday
+                            ? theme.background_color
+                            : 'transparent',
+                      borderWidth: isSelected ? 2.5 : cell.isToday ? 1.5 : 0,
+                      borderColor: theme.primary_color,
+                      gap: 3,
                     }}
                   >
-                    {cell.markers.map((marker, idx) => (
-                      <Ionicons
-                        key={`${marker.icon}-${idx}`}
-                        name={marker.icon}
-                        size={11}
-                        color={isSelected ? onPrimary : marker.color}
-                      />
-                    ))}
-                  </View>
-                </Pressable>
+                    {cell.photoSource ? (
+                      <>
+                        <Image
+                          source={cell.photoSource}
+                          style={StyleSheet.absoluteFill}
+                          contentFit="cover"
+                          cachePolicy="memory-disk"
+                        />
+                        <View
+                          pointerEvents="none"
+                          style={[
+                            StyleSheet.absoluteFill,
+                            {
+                              backgroundColor: isSelected
+                                ? 'rgba(15, 23, 42, 0.28)'
+                                : 'rgba(15, 23, 42, 0.38)',
+                            },
+                          ]}
+                        />
+                      </>
+                    ) : null}
+
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                      <Text
+                        style={{
+                          fontSize: 14,
+                          fontWeight:
+                            hasPhoto || isSelected || cell.isToday ? '800' : '600',
+                          color: hasPhoto
+                            ? '#FFFFFF'
+                            : isSelected
+                              ? onPrimary
+                              : onSurface,
+                          textShadowColor: hasPhoto
+                            ? 'rgba(15, 23, 42, 0.75)'
+                            : undefined,
+                          textShadowOffset: hasPhoto
+                            ? { width: 0, height: 1 }
+                            : undefined,
+                          textShadowRadius: hasPhoto ? 3 : undefined,
+                        }}
+                      >
+                        {cell.day}
+                      </Text>
+                      {cell.hasEvent ? (
+                        <Text
+                          style={{
+                            fontSize: 9,
+                            color: hasPhoto
+                              ? '#FDE68A'
+                              : isSelected
+                                ? onPrimary
+                                : theme.primary_color,
+                          }}
+                        >
+                          ★
+                        </Text>
+                      ) : null}
+                    </View>
+
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        gap: 2,
+                        height: 14,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        paddingHorizontal: hasPhoto && cell.markers.length > 0 ? 4 : 0,
+                        borderRadius: 999,
+                        backgroundColor:
+                          hasPhoto && cell.markers.length > 0
+                            ? 'rgba(15, 23, 42, 0.54)'
+                            : 'transparent',
+                      }}
+                    >
+                      {cell.markers.map((marker, idx) => (
+                        <Ionicons
+                          key={`${marker.icon}-${idx}`}
+                          name={marker.icon}
+                          size={10}
+                          color={
+                            hasPhoto
+                              ? marker.color
+                              : isSelected
+                                ? onPrimary
+                                : marker.color
+                          }
+                        />
+                      ))}
+                    </View>
+                  </Pressable>
+                </View>
               );
             })}
           </View>
@@ -491,6 +579,9 @@ export default function CalendarScreen() {
             const author = session.created_by
               ? users.find((u) => u.id === session.created_by)?.display_name
               : null;
+            const sessionThumb = sessionPhotos[session.id]
+              ? resolveMediaImageSource(sessionPhotos[session.id], accessToken)
+              : null;
 
             return (
               <Pressable
@@ -506,23 +597,43 @@ export default function CalendarScreen() {
                   borderColor: 'rgba(15, 23, 42, 0.05)',
                 }}
               >
-                <View
-                  style={{
-                    width: 38,
-                    height: 38,
-                    borderRadius: 12,
-                    backgroundColor: `${session.category_color ?? '#94A3B8'}22`,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    marginTop: 2,
-                  }}
-                >
-                  <Ionicons
-                    name={resolveCategoryIcon(session.category_icon)}
-                    size={20}
-                    color={session.category_color ?? '#94A3B8'}
-                  />
-                </View>
+                {sessionThumb ? (
+                  <View
+                    style={{
+                      width: 48,
+                      height: 48,
+                      borderRadius: 12,
+                      overflow: 'hidden',
+                      marginTop: 2,
+                      backgroundColor: theme.background_color,
+                    }}
+                  >
+                    <Image
+                      source={sessionThumb}
+                      style={{ width: '100%', height: '100%' }}
+                      contentFit="cover"
+                      cachePolicy="memory-disk"
+                    />
+                  </View>
+                ) : (
+                  <View
+                    style={{
+                      width: 38,
+                      height: 38,
+                      borderRadius: 12,
+                      backgroundColor: `${session.category_color ?? '#94A3B8'}22`,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginTop: 2,
+                    }}
+                  >
+                    <Ionicons
+                      name={resolveCategoryIcon(session.category_icon)}
+                      size={20}
+                      color={session.category_color ?? '#94A3B8'}
+                    />
+                  </View>
+                )}
 
                 <View style={{ flex: 1, gap: 6 }}>
                   <View

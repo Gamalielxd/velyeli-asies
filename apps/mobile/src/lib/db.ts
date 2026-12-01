@@ -544,6 +544,38 @@ export async function loadLocalMediaForSession(
   );
 }
 
+export async function loadFirstLocalImagesForSessions(
+  sessionIds: string[],
+): Promise<Record<string, Pick<LocalMediaItem, 'drive_file_id' | 'local_uri'>>> {
+  if (!sessionIds.length) return {};
+  const db = await getDb();
+  const placeholders = sessionIds.map(() => '?').join(', ');
+  const rows = await db.getAllAsync<{
+    session_id: string;
+    drive_file_id: string;
+    local_uri: string | null;
+  }>(
+    `select session_id, drive_file_id, local_uri from media_items
+     where session_id in (${placeholders})
+       and media_type = 'IMAGE'
+       and deleted_at is null
+       and sync_status != 'PENDING_DELETE'
+     order by created_at asc`,
+    ...sessionIds,
+  );
+
+  const map: Record<string, Pick<LocalMediaItem, 'drive_file_id' | 'local_uri'>> = {};
+  for (const row of rows) {
+    if (!map[row.session_id] && (row.local_uri || row.drive_file_id)) {
+      map[row.session_id] = {
+        drive_file_id: row.drive_file_id,
+        local_uri: row.local_uri,
+      };
+    }
+  }
+  return map;
+}
+
 export async function upsertServerMediaItems(items: MediaItem[]): Promise<void> {
   if (!items.length) return;
   const db = await getDb();
