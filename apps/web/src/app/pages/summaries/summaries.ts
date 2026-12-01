@@ -1,8 +1,14 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { MediaGallery } from '../../components/media-gallery/media-gallery';
 import { SummariesService } from '../../core/summaries.service';
 import {
+  GameRecordsService,
+  PlayerRecordSummary,
+} from '../../core/game-records.service';
+import {
   CategorySummary,
+  GameRecord,
   MediaItem,
   MonthlySummary,
   YearlySummary,
@@ -23,7 +29,7 @@ interface CategoryBar {
 
 @Component({
   selector: 'app-summaries',
-  imports: [MediaGallery],
+  imports: [MediaGallery, RouterLink],
   template: `
     <header class="page-head">
       <div>
@@ -151,6 +157,58 @@ interface CategoryBar {
       }
     </section>
 
+    <section class="card game-summary">
+      <header class="game-head">
+        <div>
+          <h2>Mini juego · Flappy Velyeli</h2>
+          <p class="game-sub">
+            {{
+              mode() === 'monthly'
+                ? 'Récord de ' + monthName(month()) + ' ' + year()
+                : 'Campeón del año ' + year()
+            }}
+          </p>
+        </div>
+        <a class="game-link" routerLink="/game">Jugar ›</a>
+      </header>
+
+      @if (hasGameData()) {
+        <div class="game-grid">
+          @for (player of gameLeaderboard(); track player.userId; let idx = $index) {
+            <article
+              class="game-player"
+              [class.winner]="idx === 0 && player.bestScore > 0"
+            >
+              <div class="gp-name">
+                @if (idx === 0 && player.bestScore > 0) {
+                  <span>👑</span>
+                }
+                <strong>{{ player.name }}</strong>
+              </div>
+              <div class="gp-score">
+                <b>{{ player.bestScore }}</b>
+                <span>pts</span>
+              </div>
+              <div class="gp-meta">
+                @if (mode() === 'yearly') {
+                  <span>{{ player.monthsWon ?? 0 }} mes(es) ganado(s)</span>
+                  @if (player.bestMonth) {
+                    <span>· Mejor en {{ monthName(player.bestMonth) }}</span>
+                  }
+                } @else {
+                  <span>{{ player.gamesPlayed }} partida(s)</span>
+                }
+              </div>
+            </article>
+          }
+        </div>
+      } @else {
+        <p class="muted">
+          Aún no han jugado en este periodo. ¡Rompan el primer récord!
+        </p>
+      }
+    </section>
+
     @if (collage().length) {
       <section class="card">
         <h2>Nuestros recuerdos</h2>
@@ -162,6 +220,7 @@ interface CategoryBar {
 })
 export class SummariesPage {
   private readonly service = inject(SummariesService);
+  private readonly gameRecordsService = inject(GameRecordsService);
 
   readonly mode = signal<'monthly' | 'yearly'>('monthly');
   readonly year = signal(new Date().getFullYear());
@@ -169,6 +228,7 @@ export class SummariesPage {
   readonly monthlyData = signal<MonthlySummary[]>([]);
   readonly yearlyData = signal<YearlySummary[]>([]);
   readonly categoryRows = signal<CategorySummary[]>([]);
+  readonly gameRows = signal<GameRecord[]>([]);
   readonly collage = signal<MediaItem[]>([]);
   readonly longestStreak = signal(0);
   readonly error = signal<string | null>(null);
@@ -236,6 +296,16 @@ export class SummariesPage {
     return `${(minutes / 60).toFixed(1)} h`;
   });
 
+  readonly gameLeaderboard = computed<PlayerRecordSummary[]>(() =>
+    this.mode() === 'monthly'
+      ? this.gameRecordsService.buildMonthlyLeaderboard(this.gameRows())
+      : this.gameRecordsService.buildYearlyLeaderboard(this.gameRows()),
+  );
+
+  readonly hasGameData = computed(() =>
+    this.gameRows().some((r) => r.games_played > 0 || r.best_score > 0),
+  );
+
   constructor() {
     void this.load();
   }
@@ -268,23 +338,27 @@ export class SummariesPage {
       if (this.mode() === 'monthly') {
         const start = new Date(this.year(), this.month() - 1, 1);
         const end = new Date(this.year(), this.month(), 1);
-        const [categories, media] = await Promise.all([
+        const [categories, media, games] = await Promise.all([
           this.service.categoriesByMonth(this.year(), this.month()),
           this.service.mediaForRange(start, end),
+          this.gameRecordsService.loadMonth(this.year(), this.month()),
         ]);
         this.categoryRows.set(categories);
         this.collage.set(media);
+        this.gameRows.set(games);
       } else {
         const start = new Date(this.year(), 0, 1);
         const end = new Date(this.year() + 1, 0, 1);
-        const [categories, media, sessionDates] = await Promise.all([
+        const [categories, media, sessionDates, games] = await Promise.all([
           this.service.categoriesByYear(this.year()),
           this.service.mediaForRange(start, end),
           this.service.sessionDatesForYear(this.year()),
+          this.gameRecordsService.loadYear(this.year()),
         ]);
         this.categoryRows.set(categories);
         this.collage.set(media);
         this.longestStreak.set(this.computeLongestStreak(sessionDates));
+        this.gameRows.set(games);
       }
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : String(err));

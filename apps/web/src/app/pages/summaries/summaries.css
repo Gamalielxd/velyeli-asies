@@ -147,6 +147,88 @@
   font-variant-numeric: tabular-nums;
 }
 
+.game-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.game-head h2 {
+  margin: 0;
+}
+
+.game-sub {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  opacity: 0.65;
+  text-transform: capitalize;
+}
+
+.game-link {
+  color: var(--color-primary);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.game-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.game-player {
+  background: color-mix(in srgb, var(--color-on-surface) 4%, transparent);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.game-player.winner {
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface));
+  border-color: color-mix(in srgb, var(--color-primary) 30%, transparent);
+}
+
+.gp-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.92rem;
+}
+
+.gp-score {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.gp-score b {
+  font-size: 1.65rem;
+  font-weight: 800;
+  color: var(--color-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.gp-score span {
+  font-size: 0.78rem;
+  opacity: 0.65;
+}
+
+.gp-meta {
+  font-size: 0.74rem;
+  opacity: 0.65;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  text-transform: capitalize;
+}
+
 @media (min-width: 720px) {
   .metrics {
     grid-template-columns: repeat(5, minmax(0, 1fr));

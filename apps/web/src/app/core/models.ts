@@ -140,6 +140,16 @@ export interface CategorySummary {
   total_hours: number;
 }
 
+export interface GameRecord {
+  id: string;
+  user_id: string;
+  year: number;
+  month: number;
+  best_score: number;
+  games_played: number;
+  updated_at: string;
+}
+
 export interface SessionInput {
   category_id: string | null;
   title: string | null;
