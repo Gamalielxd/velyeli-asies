@@ -36,7 +36,6 @@ interface UpcomingEvent {
       </a>
       <div>
         <h1>{{ greeting() }}</h1>
-        <p class="sub">Cada momento juntos cuenta.</p>
       </div>
     </section>
 

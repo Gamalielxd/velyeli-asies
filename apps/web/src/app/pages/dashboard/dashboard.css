@@ -33,26 +33,11 @@
   display: block;
 }
 
-.eyebrow {
-  margin: 0 0 4px;
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  font-size: 0.7rem;
-  font-weight: 800;
-  color: var(--color-primary);
-}
-
 h1 {
   margin: 0;
   font-size: clamp(1.65rem, 5.2vw, 2.25rem);
   letter-spacing: -0.025em;
   line-height: 1.15;
-}
-
-.sub {
-  margin: 4px 0 0;
-  opacity: 0.68;
-  font-size: 0.92rem;
 }
 
 .banner {
