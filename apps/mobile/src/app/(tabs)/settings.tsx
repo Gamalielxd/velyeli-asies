@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, Switch, Text, TextInput, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { Avatar } from '../../components/Avatar';
 import { Field } from '../../components/Field';
@@ -83,6 +83,7 @@ export default function SettingsScreen() {
     deleteCategory,
     signOut,
     showToast,
+    confirm,
   } = useApp();
 
   const [openSection, setOpenSection] = useState<SectionId | null>(null);
@@ -280,24 +281,21 @@ export default function SettingsScreen() {
     }
   }
 
-  function confirmDeleteTheme(id: string, name: string) {
-    Alert.alert('Eliminar tema', `¿Eliminar el tema «${name}»?`, [
-      { text: 'Cancelar', style: 'cancel' },
-      {
-        text: 'Eliminar',
-        style: 'destructive',
-        onPress: () => {
-          void (async () => {
-            try {
-              await deleteTheme(id);
-              showToast('success', `Tema «${name}» eliminado`);
-            } catch (err) {
-              showToast('error', 'No se pudo eliminar', getErrorMessage(err));
-            }
-          })();
-        },
-      },
-    ]);
+  async function confirmDeleteTheme(id: string, name: string) {
+    const ok = await confirm({
+      title: `¿Eliminar el tema «${name}»?`,
+      message: 'Este tema personalizado se quitará de tu lista de temas.',
+      warning:
+        'No se puede deshacer. Si este tema está activo ahora, volverás al tema automático del mes.',
+      confirmLabel: 'Sí, eliminar',
+    });
+    if (!ok) return;
+    try {
+      await deleteTheme(id);
+      showToast('success', `Tema «${name}» eliminado`);
+    } catch (err) {
+      showToast('error', 'No se pudo eliminar', getErrorMessage(err));
+    }
   }
 
   async function handleCycleMonthTheme(monthNumber: number, currentId: string | null) {
@@ -396,28 +394,21 @@ export default function SettingsScreen() {
     }
   }
 
-  function confirmDeleteCategory(id: string, name: string) {
-    Alert.alert(
-      'Eliminar categoría',
-      `¿Eliminar «${name}»? Las salidas existentes conservarán sus fechas.`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Eliminar',
-          style: 'destructive',
-          onPress: () => {
-            void (async () => {
-              try {
-                await deleteCategory(id);
-                showToast('success', `Categoría «${name}» eliminada`);
-              } catch (err) {
-                showToast('error', 'Error al eliminar', getErrorMessage(err));
-              }
-            })();
-          },
-        },
-      ],
-    );
+  async function confirmDeleteCategory(id: string, name: string) {
+    const ok = await confirm({
+      title: `¿Eliminar la categoría «${name}»?`,
+      message: 'Ya no aparecerá disponible al registrar nuevas salidas.',
+      warning:
+        'Las salidas existentes conservarán sus fechas y notas, pero perderán el ícono y color de esta categoría.',
+      confirmLabel: 'Sí, eliminar',
+    });
+    if (!ok) return;
+    try {
+      await deleteCategory(id);
+      showToast('success', `Categoría «${name}» eliminada`);
+    } catch (err) {
+      showToast('error', 'Error al eliminar', getErrorMessage(err));
+    }
   }
 
   const COLOR_FIELD_LABELS: Array<{

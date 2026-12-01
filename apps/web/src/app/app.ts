@@ -1,12 +1,13 @@
 import { Component, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { SwUpdate } from '@angular/service-worker';
+import { ConfirmDialog } from './components/confirm-dialog/confirm-dialog';
 
 @Component({
-  imports: [RouterOutlet],
+  imports: [RouterOutlet, ConfirmDialog],
   selector: 'app-root',
   styleUrl: './app.css',
-  template: '<router-outlet />',
+  template: '<router-outlet /><app-confirm-dialog />',
 })
 export class App {
   private readonly swUpdate = inject(SwUpdate, { optional: true });

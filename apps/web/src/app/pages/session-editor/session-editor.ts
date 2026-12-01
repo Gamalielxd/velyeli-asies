@@ -6,6 +6,7 @@ import { CategoriesService } from '../../core/categories.service';
 import { SessionsService } from '../../core/sessions.service';
 import { MediaService } from '../../core/media.service';
 import { SettingsService } from '../../core/settings.service';
+import { ConfirmService } from '../../core/confirm.service';
 import {
   MediaItem,
   Session,
@@ -143,6 +144,7 @@ export class SessionEditorPage {
   private readonly sessions = inject(SessionsService);
   private readonly mediaService = inject(MediaService);
   private readonly settings = inject(SettingsService);
+  private readonly confirm = inject(ConfirmService);
 
   readonly sessionId = signal<string | null>(
     this.route.snapshot.paramMap.get('id'),
@@ -275,7 +277,14 @@ export class SessionEditorPage {
   async remove(): Promise<void> {
     const id = this.sessionId();
     if (!id) return;
-    if (!confirm('¿Eliminar esta salida? Las fotos seguirán en Google Drive.')) return;
+    const ok = await this.confirm.ask({
+      title: '¿Eliminar esta salida?',
+      message: 'Se quitará del calendario y de las estadísticas del mes.',
+      warning:
+        'Esta acción no se puede deshacer desde la app. Las fotos ya subidas seguirán guardadas en Google Drive.',
+      confirmLabel: 'Sí, eliminar',
+    });
+    if (!ok) return;
 
     this.saving.set(true);
     try {
@@ -311,9 +320,15 @@ export class SessionEditorPage {
   }
 
   async removeMedia(item: MediaItem): Promise<void> {
-    if (!confirm('¿Quitar este archivo de la salida? Seguirá guardado en Google Drive.')) {
-      return;
-    }
+    const label = item.media_type === 'VIDEO' ? 'este video' : 'esta foto';
+    const ok = await this.confirm.ask({
+      title: '¿Quitar este recuerdo?',
+      message: `Se quitará ${label} de esta salida y del calendario.`,
+      warning: 'El archivo original seguirá guardado en tu carpeta privada de Google Drive.',
+      confirmLabel: 'Sí, quitar',
+      tone: 'warning',
+    });
+    if (!ok) return;
     this.error.set(null);
     try {
       await this.mediaService.softDelete(item.id);

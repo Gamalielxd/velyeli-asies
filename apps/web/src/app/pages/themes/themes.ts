@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ThemesService } from '../../core/themes.service';
 import { SettingsService } from '../../core/settings.service';
+import { ConfirmService } from '../../core/confirm.service';
 import { Theme } from '../../core/models';
 import { getContrastTextColor } from '../../core/theme.utils';
 import { monthName } from '../../core/date.utils';
@@ -195,6 +196,7 @@ import { monthName } from '../../core/date.utils';
 export class ThemesPage {
   readonly themes = inject(ThemesService);
   readonly settings = inject(SettingsService);
+  private readonly confirm = inject(ConfirmService);
 
   readonly saving = signal(false);
   readonly error = signal<string | null>(null);
@@ -294,12 +296,20 @@ export class ThemesPage {
   }
 
   async removeTheme(theme: Theme): Promise<void> {
-    if (!confirm(`¿Eliminar el tema «${theme.name}»?`)) return;
+    const ok = await this.confirm.ask({
+      title: `¿Eliminar el tema «${theme.name}»?`,
+      message: 'Este tema personalizado se quitará de tu lista de temas.',
+      warning:
+        'No se puede deshacer. Si este tema está activo ahora, volverás al tema automático del mes.',
+      confirmLabel: 'Sí, eliminar',
+    });
+    if (!ok) return;
     try {
       await this.themes.softDeleteTheme(theme.id);
       if (this.settings.settings()?.active_theme_id === theme.id) {
         await this.themes.setMode('AUTO_MONTHLY', null);
       }
+      this.message.set(`Tema «${theme.name}» eliminado.`);
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : String(err));
     }

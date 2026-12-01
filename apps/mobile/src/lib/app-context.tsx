@@ -38,6 +38,7 @@ import { isSupabaseConfigured, supabase } from './supabase';
 import { hasInternetConnection, syncAll, withTimeout } from './sync';
 import { resolveActiveTheme } from './theme';
 import { uploadAssetToDrive, type PickedMediaAsset } from './media';
+import type { ConfirmOptions, PendingConfirm } from '../components/ConfirmModal';
 import type { ToastKind, ToastNotice } from '../components/TopToast';
 import { updateTimerWidget } from '../widgets/VelyeliWidget';
 import {
@@ -123,6 +124,9 @@ interface AppContextValue {
   toast: ToastNotice | null;
   showToast: (kind: ToastKind, title: string, message?: string) => void;
   dismissToast: () => void;
+  confirmRequest: PendingConfirm | null;
+  confirm: (options: ConfirmOptions) => Promise<boolean>;
+  respondConfirm: (accepted: boolean) => void;
   timerTick: number;
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -190,6 +194,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastNotice | null>(null);
+  const [confirmRequest, setConfirmRequest] = useState<PendingConfirm | null>(null);
+  const confirmRef = useRef<PendingConfirm | null>(null);
   const [timerTick, setTimerTick] = useState(0);
   const hydratedFor = useRef<string | null>(null);
   const explicitSignOutRef = useRef(false);
@@ -208,6 +214,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const dismissToast = useCallback(() => {
     setToast(null);
+  }, []);
+
+  const confirm = useCallback((options: ConfirmOptions) => {
+    if (confirmRef.current) {
+      confirmRef.current.resolve(false);
+    }
+    return new Promise<boolean>((resolve) => {
+      const next: PendingConfirm = {
+        confirmLabel: 'Sí, eliminar',
+        cancelLabel: 'Cancelar',
+        tone: 'danger',
+        ...options,
+        resolve,
+      };
+      confirmRef.current = next;
+      setConfirmRequest(next);
+    });
+  }, []);
+
+  const respondConfirm = useCallback((accepted: boolean) => {
+    const active = confirmRef.current;
+    confirmRef.current = null;
+    setConfirmRequest(null);
+    active?.resolve(accepted);
   }, []);
 
   const applySnapshot = useCallback((snapshot: CacheSnapshot) => {
@@ -1012,6 +1042,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toast,
       showToast,
       dismissToast,
+      confirmRequest,
+      confirm,
+      respondConfirm,
       timerTick,
       signIn,
       signOut,
@@ -1052,6 +1085,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toast,
       showToast,
       dismissToast,
+      confirmRequest,
+      confirm,
+      respondConfirm,
       timerTick,
       signIn,
       signOut,

@@ -1,0 +1,130 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  animation: fadeIn 0.18s ease both;
+}
+
+.dialog {
+  width: min(100%, 400px);
+  background: var(--color-surface, #ffffff);
+  color: var(--color-on-surface, #111827);
+  border-radius: 24px;
+  padding: 24px 22px 20px;
+  text-align: center;
+  border: 1px solid rgba(220, 38, 38, 0.18);
+  box-shadow: 0 24px 60px -12px rgba(15, 23, 42, 0.42);
+  animation: popIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.icon-ring {
+  width: 58px;
+  height: 58px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  background: #fee2e2;
+  color: #dc2626;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0 0 8px rgba(220, 38, 38, 0.1);
+}
+
+.dialog.warning .icon-ring {
+  background: #fef3c7;
+  color: #d97706;
+  box-shadow: 0 0 0 8px rgba(217, 119, 6, 0.12);
+}
+
+h2 {
+  margin: 0 0 8px;
+  font-size: 1.2rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.msg {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.48;
+  opacity: 0.78;
+}
+
+.warn-box {
+  margin-top: 14px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  text-align: left;
+}
+
+.dialog.warning .warn-box {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.btn-cancel,
+.btn-confirm {
+  border: 0;
+  border-radius: 14px;
+  padding: 12px 14px;
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.btn-cancel:active,
+.btn-confirm:active {
+  transform: scale(0.97);
+}
+
+.btn-cancel {
+  background: color-mix(in srgb, var(--color-on-surface, #111827) 8%, transparent);
+  color: inherit;
+}
+
+.btn-confirm {
+  background: #dc2626;
+  color: #ffffff;
+  box-shadow: 0 8px 18px -6px rgba(220, 38, 38, 0.55);
+}
+
+.dialog.warning .btn-confirm {
+  background: #d97706;
+  box-shadow: 0 8px 18px -6px rgba(217, 119, 6, 0.55);
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}

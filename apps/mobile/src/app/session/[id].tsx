@@ -3,7 +3,7 @@ import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Modal, Pressable, Switch, Text, View } from 'react-native';
+import { Modal, Pressable, Switch, Text, View } from 'react-native';
 import { Field } from '../../components/Field';
 import { FullScreenLoader } from '../../components/FullScreenLoader';
 import { MediaVideoPlayer } from '../../components/MediaVideoPlayer';
@@ -70,6 +70,7 @@ export default function SessionDetailScreen() {
     saveSessionDetails,
     deleteSession,
     showToast,
+    confirm,
   } = useApp();
 
   const [sessionId, setSessionId] = useState(initialId);
@@ -261,40 +262,50 @@ export default function SessionDetailScreen() {
     }
   }
 
-  function confirmRemoveMedia(item: LocalMediaItem) {
-    Alert.alert(
-      'Quitar recuerdo',
-      '¿Quitar este archivo de la salida? Seguirá en Google Drive.',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Quitar',
-          style: 'destructive',
-          onPress: () => {
-            void (async () => {
-              try {
-                const { wasPendingUpload, localUri } = await softDeleteLocalMedia(item.id);
-                if (localUri) safeDeleteLocalFile(localUri);
-                setMedia((prev) => prev.filter((m) => m.id !== item.id));
-                if (viewerItem?.id === item.id) setViewerItem(null);
+  async function confirmRemoveMedia(item: LocalMediaItem) {
+    const label = item.media_type === 'VIDEO' ? 'este video' : 'esta foto';
+    const isLocalOnly = item.upload_status === 'PENDING_UPLOAD';
+    const ok = await confirm({
+      title: '¿Quitar este recuerdo?',
+      message: `Se quitará ${label} de esta salida y del calendario.`,
+      warning: isLocalOnly
+        ? 'Todavía no se ha subido a Google Drive; si lo quitas se descartará de la cola.'
+        : 'El archivo original seguirá guardado en tu carpeta privada de Google Drive.',
+      confirmLabel: 'Sí, quitar',
+      tone: 'warning',
+    });
+    if (!ok) return;
 
-                if (!wasPendingUpload && (await hasInternetConnection())) {
-                  try {
-                    await softDeleteMediaItem(item.id);
-                    await markLocalMediaDeleteSynced(item.id);
-                  } catch {
-                    // Quedó marcado como PENDING_DELETE para sincronizar al reconectar.
-                  }
-                }
-                showToast('success', 'Recuerdo quitado');
-              } catch (err) {
-                showToast('error', 'Error al quitar', getErrorMessage(err));
-              }
-            })();
-          },
-        },
-      ],
-    );
+    try {
+      const { wasPendingUpload, localUri } = await softDeleteLocalMedia(item.id);
+      if (localUri) safeDeleteLocalFile(localUri);
+      setMedia((prev) => prev.filter((m) => m.id !== item.id));
+      if (viewerItem?.id === item.id) setViewerItem(null);
+
+      if (!wasPendingUpload && (await hasInternetConnection())) {
+        try {
+          await softDeleteMediaItem(item.id);
+          await markLocalMediaDeleteSynced(item.id);
+        } catch {
+          // Quedó marcado como PENDING_DELETE para sincronizar al reconectar.
+        }
+      }
+      showToast('success', 'Recuerdo quitado');
+    } catch (err) {
+      showToast('error', 'Error al quitar', getErrorMessage(err));
+    }
+  }
+
+  async function confirmRemoveQueuedAsset(index: number) {
+    const ok = await confirm({
+      title: '¿Quitar archivo de la cola?',
+      message: 'Este archivo aún no se ha subido a esta salida.',
+      warning: 'Si lo quitas tendrás que volver a elegirlo de tu galería.',
+      confirmLabel: 'Sí, quitar',
+      tone: 'warning',
+    });
+    if (!ok) return;
+    setQueuedAssets((prev) => prev.filter((_, i) => i !== index));
   }
 
   async function handleSave() {
@@ -383,32 +394,26 @@ export default function SessionDetailScreen() {
     }
   }
 
-  function handleDelete() {
+  async function handleDelete() {
     if (isNew || !session) return;
-    Alert.alert(
-      'Eliminar salida',
-      '¿Seguro que quieres eliminar esta salida? Se quitará del calendario.',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Eliminar',
-          style: 'destructive',
-          onPress: () => {
-            void (async () => {
-              setSaving(true);
-              try {
-                await deleteSession(session.id);
-                showToast('success', 'Salida eliminada');
-                router.back();
-              } catch (err) {
-                setError(getErrorMessage(err));
-                setSaving(false);
-              }
-            })();
-          },
-        },
-      ],
-    );
+    const ok = await confirm({
+      title: '¿Eliminar esta salida?',
+      message: 'Se quitará del calendario y de las estadísticas del mes.',
+      warning:
+        'Esta acción no se puede deshacer desde la app. Las fotos ya subidas seguirán guardadas en Google Drive.',
+      confirmLabel: 'Sí, eliminar',
+    });
+    if (!ok) return;
+
+    setSaving(true);
+    try {
+      await deleteSession(session.id);
+      showToast('success', 'Salida eliminada');
+      router.back();
+    } catch (err) {
+      setError(getErrorMessage(err));
+      setSaving(false);
+    }
   }
 
   const viewerUploader = viewerItem?.uploaded_by
@@ -667,7 +672,7 @@ export default function SessionDetailScreen() {
                     ) : null}
                   </Pressable>
                   <Pressable
-                    onPress={() => confirmRemoveMedia(item)}
+                    onPress={() => void confirmRemoveMedia(item)}
                     style={{
                       position: 'absolute',
                       top: 4,
@@ -701,9 +706,7 @@ export default function SessionDetailScreen() {
                   contentFit="cover"
                 />
                 <Pressable
-                  onPress={() =>
-                    setQueuedAssets((prev) => prev.filter((_, i) => i !== index))
-                  }
+                  onPress={() => void confirmRemoveQueuedAsset(index)}
                   style={{
                     position: 'absolute',
                     top: 4,
@@ -745,7 +748,7 @@ export default function SessionDetailScreen() {
         <PrimaryButton
           label="Eliminar salida"
           variant="danger"
-          onPress={handleDelete}
+          onPress={() => void handleDelete()}
           disabled={saving}
         />
       ) : null}

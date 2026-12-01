@@ -7,6 +7,7 @@ import { CategoriesService } from '../../core/categories.service';
 import { ThemesService } from '../../core/themes.service';
 import { MediaService } from '../../core/media.service';
 import { SupabaseService } from '../../core/supabase.service';
+import { ConfirmService } from '../../core/confirm.service';
 import { CATEGORY_ICONS, categoryIconPath } from '../../core/category-icons';
 import { environment } from '../../../environments/environment';
 
@@ -174,7 +175,7 @@ type SectionKey = 'people' | 'appearance' | 'categories' | 'dates' | 'backup' | 
                     type="button"
                     class="icon-btn"
                     aria-label="Eliminar categoría"
-                    (click)="removeCategory(category.id)"
+                    (click)="removeCategory(category.id, category.name)"
                   >
                     ×
                   </button>
@@ -307,6 +308,7 @@ export class SettingsPage {
   private readonly media = inject(MediaService);
   readonly environment = environment;
   private readonly supabase = inject(SupabaseService).client;
+  private readonly confirm = inject(ConfirmService);
   private readonly router = inject(Router);
 
   readonly openSection = signal<SectionKey | null>(null);
@@ -463,10 +465,18 @@ export class SettingsPage {
     }
   }
 
-  async removeCategory(id: string): Promise<void> {
-    if (!confirm('¿Eliminar esta categoría? Las salidas conservarán sus fechas.')) return;
+  async removeCategory(id: string, name: string): Promise<void> {
+    const ok = await this.confirm.ask({
+      title: `¿Eliminar la categoría «${name}»?`,
+      message: 'Ya no aparecerá disponible al registrar nuevas salidas.',
+      warning:
+        'Las salidas que ya tienen esta categoría conservarán sus fechas y notas, pero perderán el ícono y color de categoría.',
+      confirmLabel: 'Sí, eliminar',
+    });
+    if (!ok) return;
     try {
       await this.categories.softDelete(id);
+      this.message.set(`Categoría «${name}» eliminada.`);
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : String(err));
     }

@@ -1,6 +1,7 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
+import { ConfirmModal } from '../components/ConfirmModal';
 import { TopToast } from '../components/TopToast';
 import { AppProvider, useApp } from '../lib/app-context';
 import { getContrastTextColor } from '../lib/theme';
@@ -14,7 +15,7 @@ export default function RootLayout() {
 }
 
 function RootNavigator() {
-  const { theme, toast, dismissToast } = useApp();
+  const { theme, toast, dismissToast, confirmRequest, respondConfirm } = useApp();
   const lightStatusBar = getContrastTextColor(theme.background_color) === '#FFFFFF';
 
   return (
@@ -28,6 +29,7 @@ function RootNavigator() {
         }}
       />
       <TopToast toast={toast} onDismiss={dismissToast} />
+      <ConfirmModal request={confirmRequest} onRespond={respondConfirm} />
     </View>
   );
 }

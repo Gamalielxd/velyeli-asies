@@ -1,6 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ImportantDatesService } from '../../core/important-dates.service';
+import { ConfirmService } from '../../core/confirm.service';
 import { ImportantDate } from '../../core/models';
 import { nextAnniversary, parseDateKey } from '../../core/date.utils';
 
@@ -158,6 +159,7 @@ interface DateCard {
 })
 export class ImportantDatesPage {
   private readonly service = inject(ImportantDatesService);
+  private readonly confirm = inject(ConfirmService);
 
   readonly showForm = signal(false);
   readonly saving = signal(false);
@@ -376,9 +378,16 @@ export class ImportantDatesPage {
   }
 
   async remove(date: ImportantDate): Promise<void> {
-    if (!confirm('¿Eliminar esta fecha?')) return;
+    const ok = await this.confirm.ask({
+      title: `¿Eliminar «${date.title}»?`,
+      message: 'Se quitará esta fecha y su cuenta regresiva del inicio y del calendario.',
+      warning: 'Esta acción no se puede deshacer desde la app.',
+      confirmLabel: 'Sí, eliminar',
+    });
+    if (!ok) return;
     try {
       await this.service.softDelete(date.id);
+      this.message.set(`«${date.title}» eliminada.`);
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : String(err));
     }
