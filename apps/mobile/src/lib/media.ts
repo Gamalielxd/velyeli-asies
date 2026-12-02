@@ -105,6 +105,8 @@ export function safeDeleteLocalFile(uri: string | null | undefined): void {
   }
 }
 
+const DIRECT_PROXY_MAX_BYTES = 8 * 1024 * 1024;
+
 export async function uploadAssetToDrive(
   asset: PickedMediaAsset,
   prefix = 'velyeli',
@@ -121,6 +123,43 @@ export async function uploadAssetToDrive(
   const ext = isVideo ? 'mp4' : 'jpg';
   const rawName = asset.fileName || `${prefix}-${Date.now()}.${ext}`;
   const fileName = `${Date.now()}-${rawName}`;
+
+  const knownSize = asset.fileSize ?? 0;
+  const shouldUseProxy =
+    !isVideo && (knownSize === 0 || knownSize <= DIRECT_PROXY_MAX_BYTES);
+
+  // Subida unificada servidor-a-servidor (1 petición, igual que Web) para fotos y avatares <= 8 MB.
+  if (shouldUseProxy) {
+    try {
+      const form = new FormData();
+      form.append('file', {
+        uri: asset.uri,
+        name: fileName,
+        type: mimeType,
+      } as unknown as Blob);
+      form.append('fileName', fileName);
+      form.append('mimeType', mimeType);
+
+      const { data, error } = await supabase.functions.invoke(
+        'drive-upload-url',
+        { body: form },
+      );
+
+      if (!error) {
+        const result = data as { id?: string; fileSize?: number } | null;
+        if (result?.id) {
+          return {
+            driveFileId: result.id,
+            mimeType,
+            fileSize: result.fileSize || knownSize || 1,
+            mediaType: 'IMAGE',
+          };
+        }
+      }
+    } catch {
+      // Si el entorno RN no serializa FormData con este URI, caemos al flujo resumable.
+    }
+  }
 
   const localRes = await fetch(asset.uri);
   const blob = await localRes.blob();

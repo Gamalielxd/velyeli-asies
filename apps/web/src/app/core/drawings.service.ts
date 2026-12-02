@@ -175,6 +175,7 @@ export class DrawingsService {
   async saveTurn(
     drawing: Pick<Drawing, 'id' | 'title' | 'background_color'>,
     layers: DrawingLayer[],
+    onlyLayerIds?: ReadonlySet<string>,
   ): Promise<void> {
     const { error: drawErr } = await this.supabase
       .from('drawings')
@@ -185,7 +186,11 @@ export class DrawingsService {
       .eq('id', drawing.id);
     if (drawErr) throw drawErr;
 
-    for (const layer of layers) {
+    const toSave = onlyLayerIds
+      ? layers.filter((layer) => onlyLayerIds.has(layer.id))
+      : layers;
+
+    for (const layer of toSave) {
       const { error: layerErr } = await this.supabase
         .from('drawing_layers')
         .update({
@@ -340,5 +345,29 @@ export class DrawingsService {
 
   async imageUrlFor(driveFileId: string): Promise<string> {
     return this.media.urlFor(driveFileId);
+  }
+
+  /**
+   * Descarga un dibujo como Blob local para que `download` funcione de forma
+   * confiable en Safari iOS y navegadores modernos (evita el bloqueo cross-origin).
+   */
+  async downloadPng(item: Drawing): Promise<void> {
+    if (!item.drive_file_id) return;
+    const url = await this.imageUrlFor(item.drive_file_id);
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('No se pudo descargar el dibujo desde Google Drive.');
+    const blob = await res.blob();
+    const objUrl = URL.createObjectURL(blob);
+    try {
+      const safeName = (item.title || 'dibujo').trim().replace(/[\\/:*?"<>|]+/g, '-');
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = `${safeName}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(objUrl), 2000);
+    }
   }
 }

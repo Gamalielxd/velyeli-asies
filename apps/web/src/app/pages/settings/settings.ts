@@ -517,6 +517,8 @@ export class SettingsPage {
         datesRes,
         themesRes,
         monthlyRes,
+        gamesRes,
+        drawingsRes,
       ] = await Promise.all([
         this.supabase.from('allowed_users').select('*'),
         this.supabase.from('app_settings').select('*'),
@@ -526,6 +528,8 @@ export class SettingsPage {
         this.supabase.from('important_dates').select('*'),
         this.supabase.from('themes').select('*'),
         this.supabase.from('monthly_themes').select('*'),
+        this.supabase.from('game_records').select('*'),
+        this.supabase.from('drawings').select('*'),
       ]);
 
       const firstError =
@@ -536,7 +540,9 @@ export class SettingsPage {
         mediaRes.error ||
         datesRes.error ||
         themesRes.error ||
-        monthlyRes.error;
+        monthlyRes.error ||
+        gamesRes.error ||
+        drawingsRes.error;
       if (firstError) throw firstError;
 
       const exportedAt = new Date().toISOString();
@@ -552,6 +558,8 @@ export class SettingsPage {
           important_dates: datesRes.data ?? [],
           themes: themesRes.data ?? [],
           monthly_themes: monthlyRes.data ?? [],
+          game_records: gamesRes.data ?? [],
+          drawings: drawingsRes.data ?? [],
         },
       };
 
@@ -561,28 +569,30 @@ export class SettingsPage {
       const blob = new Blob([json], { type: 'application/json' });
 
       if (uploadToDrive) {
+        const file = new File([blob], fileName, { type: 'application/json' });
+        const form = new FormData();
+        form.append('file', file, fileName);
+        form.append('fileName', fileName);
+        form.append('mimeType', 'application/json');
+
         const { data, error } = await this.supabase.functions.invoke(
           'drive-upload-url',
-          {
-            body: {
-              fileName,
-              mimeType: 'application/json',
-              fileSize: blob.size,
-            },
-          },
+          { body: form },
         );
         if (error) throw error;
-        const uploadUrl = (data as { uploadUrl?: string } | null)?.uploadUrl;
-        if (!uploadUrl) {
-          throw new Error('No se pudo obtener la URL de subida a Google Drive.');
-        }
-        const uploadRes = await fetch(uploadUrl, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: blob,
-        });
-        if (!uploadRes.ok) {
-          throw new Error('Falló la subida del respaldo a Google Drive.');
+        const result = data as { id?: string; uploadUrl?: string } | null;
+        if (!result?.id) {
+          if (!result?.uploadUrl) {
+            throw new Error('No se pudo subir el respaldo a Google Drive.');
+          }
+          const uploadRes = await fetch(result.uploadUrl, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: await blob.arrayBuffer(),
+          });
+          if (!uploadRes.ok) {
+            throw new Error('Falló la subida del respaldo a Google Drive.');
+          }
         }
         this.message.set(`Respaldo «${fileName}» guardado en Google Drive.`);
       } else {

@@ -486,15 +486,13 @@ const BG_PRESETS = ['#FFFFFF', '#FFF8F0', '#FFF0F5', '#EFF6FF', '#111827'];
               <p>{{ completedAuthorsLabel(viewing) }} · {{ viewing.drawing_date }}</p>
             </div>
             <div class="lightbox-btns">
-              @if (completedUrls().get(viewing.id); as dlUrl) {
-                <a
-                  class="btn btn-primary"
-                  [href]="dlUrl"
-                  [download]="viewing.title + '.png'"
-                >
-                  Descargar PNG
-                </a>
-              }
+              <button
+                type="button"
+                class="btn btn-primary"
+                (click)="downloadCompleted(viewing)"
+              >
+                Descargar PNG
+              </button>
               <button
                 type="button"
                 class="btn btn-secondary"
@@ -583,6 +581,7 @@ export class DrawingsPage implements AfterViewInit, OnDestroy {
 
   // Offscreen buffer for true per-layer erasing
   private layerBuffer: HTMLCanvasElement | null = null;
+  private dirtyLayerIds = new Set<string>();
   private isDrawing = false;
   private isPanning = false;
   private activePointerId: number | null = null;
@@ -676,6 +675,7 @@ export class DrawingsPage implements AfterViewInit, OnDestroy {
       ownLayer?.id ?? safeLayers[safeLayers.length - 1]?.id ?? null,
     );
     this.redoStacks.set(new Map());
+    this.dirtyLayerIds.clear();
   }
 
   private async resolveCompletedUrls(items: Drawing[]): Promise<void> {
@@ -724,12 +724,14 @@ export class DrawingsPage implements AfterViewInit, OnDestroy {
           background_color: this.activeBgColor(),
         },
         this.layers(),
+        this.dirtyLayerIds.size > 0 ? this.dirtyLayerIds : undefined,
       );
-      this.activeDrawing.set({
-        ...drawing,
-        title: this.activeTitle.trim() || 'Dibujo juntos',
-        background_color: this.activeBgColor(),
-      });
+      this.dirtyLayerIds.clear();
+      const fresh = await this.service.loadActive();
+      if (fresh) {
+        this.hydrateActive(fresh.drawing, fresh.layers);
+        this.redraw();
+      }
       this.message.set('Turno guardado. Tu pareja ya puede abrirlo y agregar su capa.');
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : String(err));
@@ -830,7 +832,7 @@ export class DrawingsPage implements AfterViewInit, OnDestroy {
     this.busy.set(true);
     this.error.set(null);
     try {
-      // Guarda trazos actuales antes de insertar nueva capa para no perder nada.
+      // Guarda solo capas modificadas antes de insertar nueva capa para no pisar a tu pareja.
       await this.service.saveTurn(
         {
           id: drawing.id,
@@ -838,7 +840,9 @@ export class DrawingsPage implements AfterViewInit, OnDestroy {
           background_color: this.activeBgColor(),
         },
         this.layers(),
+        this.dirtyLayerIds,
       );
+      this.dirtyLayerIds.clear();
       const next = await this.service.addLayer(
         drawing.id,
         this.layers(),
@@ -884,6 +888,7 @@ export class DrawingsPage implements AfterViewInit, OnDestroy {
   }
 
   toggleVisibility(layerId: string): void {
+    this.dirtyLayerIds.add(layerId);
     this.layers.update((list) =>
       list.map((l) => (l.id === layerId ? { ...l, visible: !l.visible } : l)),
     );
@@ -891,12 +896,14 @@ export class DrawingsPage implements AfterViewInit, OnDestroy {
   }
 
   toggleLock(layerId: string): void {
+    this.dirtyLayerIds.add(layerId);
     this.layers.update((list) =>
       list.map((l) => (l.id === layerId ? { ...l, locked: !l.locked } : l)),
     );
   }
 
   setLayerOpacity(layerId: string, opacity: number): void {
+    this.dirtyLayerIds.add(layerId);
     this.layers.update((list) =>
       list.map((l) => (l.id === layerId ? { ...l, opacity } : l)),
     );
@@ -942,6 +949,7 @@ export class DrawingsPage implements AfterViewInit, OnDestroy {
   undo(): void {
     const layer = this.selectedLayer();
     if (!layer || layer.locked || !layer.strokes.length) return;
+    this.dirtyLayerIds.add(layer.id);
     const removed = layer.strokes[layer.strokes.length - 1];
     const nextStrokes = layer.strokes.slice(0, -1);
 
@@ -962,6 +970,7 @@ export class DrawingsPage implements AfterViewInit, OnDestroy {
     if (!layer || layer.locked) return;
     const stack = this.redoStacks().get(layer.id) ?? [];
     if (!stack.length) return;
+    this.dirtyLayerIds.add(layer.id);
     const restored = stack[stack.length - 1];
 
     this.redoStacks.update((map) => {
@@ -1084,6 +1093,7 @@ export class DrawingsPage implements AfterViewInit, OnDestroy {
     this.currentStroke = null;
 
     if (layer) {
+      this.dirtyLayerIds.add(layer.id);
       this.layers.update((list) =>
         list.map((l) =>
           l.id === layer.id ? { ...l, strokes: [...l.strokes, committed] } : l,
@@ -1100,6 +1110,15 @@ export class DrawingsPage implements AfterViewInit, OnDestroy {
 
   openLightbox(item: Drawing): void {
     this.lightbox.set(item);
+  }
+
+  async downloadCompleted(item: Drawing): Promise<void> {
+    this.error.set(null);
+    try {
+      await this.service.downloadPng(item);
+    } catch (err) {
+      this.error.set(err instanceof Error ? err.message : String(err));
+    }
   }
 
   async removeCompleted(item: Drawing): Promise<void> {

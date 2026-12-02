@@ -1,6 +1,6 @@
 # Documentación Completa — Velyeli
 
-> **Última actualización:** 30 de noviembre de 2026  
+> **Última actualización:** 2 de diciembre de 2026  
 > **Tipo de proyecto:** Monorepo multiplataforma privado de pareja (Web PWA + Android nativo + Backend Serverless)  
 > **Usuarios permitidos:** Lista blanca cerrada a 2 cuentas de Google (`Gama` y `Vely`)  
 > **Costo operativo objetivo:** \$0 MXN/mes (capas gratuitas de Vercel, Supabase y Google Drive personal)
@@ -24,13 +24,13 @@ flowchart TD
 
     subgraph Supabase["Supabase (knitflixizqzlerrctpn)"]
         AUTH["Supabase Auth\nGoogle OAuth + PKCE"]
-        DB["PostgreSQL + RLS\n9 tablas + 3 vistas"]
+        DB["PostgreSQL + RLS\n11 tablas + 3 vistas"]
         RT["Supabase Realtime\nWebSockets tabla sessions"]
         EF_UP["Edge Function\ndrive-upload-url"]
         EF_MD["Edge Function\ndrive-media"]
     end
 
-    GD["Google Drive API v3\nCarpeta privada de Velyeli"]
+    GD["Google Drive API v3\nCarpeta Velyeli + subcarpeta Dibujos"]
 
     W --> AUTH
     M --> AUTH
@@ -39,7 +39,7 @@ flowchart TD
     W <--> RT
     M <--> RT
     W -->|"FormData proxy (<=8MB)\no PUT resumable"| EF_UP
-    M -->|"PUT resumable"| EF_UP
+    M -->|"FormData proxy (<=8MB)\no PUT resumable"| EF_UP
     EF_UP --> GD
     W -->|"img / video src"| EF_MD
     M -->|"expo-image / expo-video"| EF_MD
@@ -85,14 +85,15 @@ velyeli-asies/
 | Fotos de portada dentro de las casillas del calendario | ✅ | ✅ |
 | Subir y ver fotos y videos (Google Drive privado) | ✅ *(proxy iOS Safari)* | ✅ *(incluye `expo-video`)* |
 | Etiqueta simplificada `Amorcito` y autoría (`Por Gama` / `Por Vely`) | ✅ | ✅ |
-| Foto de perfil / Avatar sincronizado en Drive | ✅ | ✅ |
+| Foto de perfil / Avatar sincronizado en Drive (con recorte circular, zoom y rotación) | ✅ | ✅ |
 | Temas mensuales automáticos + modo manual + crear temas propios | ✅ | ✅ |
 | Ajustes organizados en secciones colapsables (acordeón) | ✅ | ✅ |
 | Modales de advertencia y confirmación estilo SweetAlert al eliminar | ✅ | ✅ |
 | Mini juego **Flappy Velyeli** (pajarito = foto de tu pareja) | ✅ *(con pantalla completa)* | ✅ *(offline + sync)* |
+| Estudio de dibujo colaborativo por capas (máx. 5 capas, `1080×1080`, `Velyeli/Dibujos`) | ✅ *(con modo `Salidas \| Dibujos` en Calendario)* | ❌ *(solo en Web)* |
 | Gestión completa de Fechas importantes y Recordatorios recurrentes | ✅ | 🟡 Solo consulta en Inicio/Calendario |
 | Resúmenes Mensual y Anual (*Wrapped*) + récords del juego | ✅ | ❌ *(solo en Web)* |
-| Exportación de respaldo JSON local y copia a Google Drive | ✅ | ❌ *(solo en Web)* |
+| Exportación de respaldo JSON local y copia a Google Drive (incluye juegos y dibujos) | ✅ | ❌ *(solo en Web)* |
 | Bloqueo biométrico (huella / rostro) | ❌ | ✅ |
 
 ### Detalle de módulos principales
@@ -135,6 +136,8 @@ velyeli-asies/
 | `themes` | Temas base y personalizados (paleta de 5 colores + campo preparado `background_drive_file_id`). |
 | `monthly_themes` | Mapeo de los 12 meses (`month_number` 1–12) a su `theme_id`. |
 | `game_records` | Récord mensual (`best_score`, `games_played`) por `(user_id, year, month)` para Flappy Velyeli. |
+| `drawings` | Dibujos colaborativos (`IN_PROGRESS` único a la vez → `COMPLETED` con `drive_file_id` en `Velyeli/Dibujos` y `drawing_date`). |
+| `drawing_layers` | Capas vectoriales temporales (máx. 5, `z_index`, `visible`, `opacity`, `locked`, `strokes` JSONB); se borran automáticamente al finalizar el dibujo. |
 
 ### Vistas analíticas (`security_invoker = true`)
 
@@ -174,7 +177,7 @@ velyeli-asies/
 | Tarea | Comando |
 | --- | --- |
 | Build producción Web | `cd apps/web && npm run build` |
-| Tests unitarios Web (Vitest, 20 tests) | `cd apps/web && npm test -- --watch=false` |
+| Tests unitarios Web (Vitest, 23 tests) | `cd apps/web && npm test -- --watch=false` |
 | Verificación TypeScript Móvil | `cd apps/mobile && npx tsc --noEmit` |
 | Generar APK Android (EAS Cloud) | `cd apps/mobile && npx eas-cli@latest build --platform android --profile preview` |
 | Desplegar Edge Functions | `npx supabase functions deploy drive-upload-url --no-verify-jwt` y `drive-media --no-verify-jwt` |
@@ -185,7 +188,7 @@ velyeli-asies/
 ## 7. Limitaciones actuales conocidas
 
 1. **Paridad incompleta entre Web y Android:**
-   - La app Android aún no incluye las pantallas de **Resúmenes (Mensual / Anual Wrapped)**, gestión/creación de **Fechas importantes y Recordatorios**, ni la descarga/respaldo de **Backup JSON** (hoy disponibles solo en la Web PWA).
+   - La app Android aún no incluye las pantallas de **Estudio de dibujo colaborativo**, modo `Dibujos` en Calendario, **Resúmenes (Mensual / Anual Wrapped)**, gestión/creación de **Fechas importantes y Recordatorios**, ni la descarga/respaldo de **Backup JSON** (hoy disponibles solo en la Web PWA).
 2. **Escritura offline parcial:**
    - En **Android**, el cronómetro, crear/editar/borrar salidas, subir/quitar fotos y jugar Flappy Velyeli funcionan 100% sin conexión; sin embargo, cambios en **Ajustes** (crear temas, editar categorías, actualizar fechas, cambiar avatar) todavía requieren internet en el momento.
    - En **Web PWA (iPhone)**, el caché offline en `localStorage` permite **consultar** sin conexión, pero aún no existe cola de escritura en IndexedDB para iniciar cronómetro o guardar salidas sin señal.

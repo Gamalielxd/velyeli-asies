@@ -177,11 +177,13 @@ import { dateKey, formatHours, monthName } from '../../core/date.utils';
               <p>{{ drawingAuthors(item) }} · {{ item.drawing_date }}</p>
             </div>
             <div class="drawing-modal-actions">
-              @if (drawingUrls().get(item.id); as dl) {
-                <a class="btn btn-primary" [href]="dl" [download]="item.title + '.png'">
-                  Descargar PNG
-                </a>
-              }
+              <button
+                type="button"
+                class="btn btn-primary"
+                (click)="downloadDrawing(item)"
+              >
+                Descargar PNG
+              </button>
               <button
                 type="button"
                 class="btn btn-secondary"
@@ -252,7 +254,7 @@ export class CalendarPage {
   readonly grouped = computed(() => {
     const map = new Map<string, Session[]>();
     for (const session of this.sessions()) {
-      const key = new Date(session.started_at).toLocaleDateString('sv-SE');
+      const key = dateKey(new Date(session.started_at));
       const bucket = map.get(key) ?? [];
       bucket.push(session);
       map.set(key, bucket);
@@ -302,6 +304,15 @@ export class CalendarPage {
     const b = this.settings.userNameById(item.completed_by);
     if (a && b && a !== b) return `${a} y ${b}`;
     return a || b || 'Velyeli';
+  }
+
+  async downloadDrawing(item: Drawing): Promise<void> {
+    this.error.set(null);
+    try {
+      await this.drawingsService.downloadPng(item);
+    } catch (err) {
+      this.error.set(err instanceof Error ? err.message : String(err));
+    }
   }
 
   private async load(): Promise<void> {
