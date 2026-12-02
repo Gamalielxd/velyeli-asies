@@ -1,3 +1,32 @@
+.mode-switch {
+  display: inline-flex;
+  gap: 4px;
+  background: color-mix(in srgb, var(--color-on-surface) 6%, transparent);
+  border-radius: 999px;
+  padding: 4px;
+  margin-bottom: 12px;
+}
+
+.mode-switch button {
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 16px;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  background: transparent;
+  color: var(--color-on-surface);
+  opacity: 0.62;
+  cursor: pointer;
+}
+
+.mode-switch button.on {
+  background: var(--color-surface);
+  color: var(--color-primary);
+  opacity: 1;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+}
+
 .month-bar {
   display: flex;
   align-items: center;
@@ -105,4 +134,55 @@
 .arrow {
   font-size: 1.3rem;
   color: var(--color-primary);
+}
+
+.drawing-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 210;
+  background: rgba(2, 6, 23, 0.86);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: grid;
+  place-items: center;
+  padding: 18px;
+}
+
+.drawing-modal-card {
+  width: min(100%, 460px);
+  background: var(--color-surface);
+  color: var(--color-on-surface);
+  border-radius: 22px;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+.drawing-modal-card img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  background: #ffffff;
+  display: block;
+}
+
+.drawing-modal-meta {
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+}
+
+.drawing-modal-meta strong {
+  font-size: 1rem;
+}
+
+.drawing-modal-meta p {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  opacity: 0.68;
+}
+
+.drawing-modal-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }

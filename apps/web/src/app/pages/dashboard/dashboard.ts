@@ -120,8 +120,8 @@ interface UpcomingEvent {
         </header>
         <div class="actions">
           <a class="action" routerLink="/sessions/new">Registrar salida</a>
+          <a class="action" routerLink="/drawings">🎨 Dibujar juntos</a>
           <a class="action" routerLink="/calendar">Abrir calendario</a>
-          <a class="action" routerLink="/summaries">Ver resumen</a>
           <a class="action" routerLink="/themes">Cambiar tema</a>
         </div>
       </article>

@@ -150,6 +150,49 @@ export interface GameRecord {
   updated_at: string;
 }
 
+export interface DrawingStroke {
+  /** 'pen' | 'eraser' */
+  t: 'pen' | 'eraser';
+  /** Hex color for pen */
+  c: string;
+  /** Brush diameter in canvas coordinates (0..1080) */
+  s: number;
+  /** Stroke opacity 0.1..1 */
+  o: number;
+  /** Flat coordinate list [x0, y0, x1, y1, ...] rounded to 1 decimal */
+  p: number[];
+}
+
+export interface Drawing {
+  id: string;
+  title: string;
+  status: 'IN_PROGRESS' | 'COMPLETED';
+  background_color: string;
+  canvas_size: number;
+  created_by: string | null;
+  completed_by: string | null;
+  drive_file_id: string | null;
+  drawing_date: string | null;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+  deleted_at: string | null;
+}
+
+export interface DrawingLayer {
+  id: string;
+  drawing_id: string;
+  name: string;
+  z_index: number;
+  created_by: string | null;
+  visible: boolean;
+  opacity: number;
+  locked: boolean;
+  strokes: DrawingStroke[];
+  created_at: string;
+  updated_at: string;
+}
+
 export interface SessionInput {
   category_id: string | null;
   title: string | null;

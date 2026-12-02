@@ -15,6 +15,53 @@ function concatBytes(parts: Uint8Array[]): Uint8Array {
   return out;
 }
 
+async function resolveTargetFolderId(
+  accessToken: string,
+  rootFolderId: string,
+  subFolderRaw: string | null,
+): Promise<string> {
+  const clean = (subFolderRaw ?? "").trim().replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ _-]/g, "");
+  if (!clean) return rootFolderId;
+
+  const escaped = clean.replace(/'/g, "\\'");
+  const q = `'${rootFolderId}' in parents and mimeType='application/vnd.google-apps.folder' and name='${escaped}' and trashed=false`;
+  const searchRes = await fetch(
+    `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id)&pageSize=1`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    },
+  );
+
+  if (searchRes.ok) {
+    const found = (await searchRes.json()) as { files?: Array<{ id?: string }> };
+    const existingId = found.files?.[0]?.id;
+    if (existingId) return existingId;
+  }
+
+  const createRes = await fetch(
+    "https://www.googleapis.com/drive/v3/files?fields=id",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json; charset=UTF-8",
+      },
+      body: JSON.stringify({
+        name: clean,
+        mimeType: "application/vnd.google-apps.folder",
+        parents: [rootFolderId],
+      }),
+    },
+  );
+
+  if (!createRes.ok) {
+    return rootFolderId;
+  }
+
+  const created = (await createRes.json()) as { id?: string };
+  return created.id || rootFolderId;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -24,7 +71,7 @@ Deno.serve(async (req) => {
     await verifyAuthorizedUser(req);
 
     const accessToken = await getGoogleAccessToken();
-    const folderId = Deno.env.get("GOOGLE_DRIVE_FOLDER_ID")!;
+    const rootFolderId = Deno.env.get("GOOGLE_DRIVE_FOLDER_ID")!;
     const contentType = req.headers.get("content-type") ?? "";
 
     // Subida directa servidor-a-servidor (evita fallos de PUT/CORS en Safari iOS).
@@ -46,6 +93,14 @@ Deno.serve(async (req) => {
       );
       const mimeType = String(
         form.get("mimeType") || file.type || "application/octet-stream",
+      );
+      const subFolder = form.get("subFolder")
+        ? String(form.get("subFolder"))
+        : null;
+      const folderId = await resolveTargetFolderId(
+        accessToken,
+        rootFolderId,
+        subFolder,
       );
       const fileBytes = new Uint8Array(await file.arrayBuffer());
 
@@ -104,7 +159,7 @@ Deno.serve(async (req) => {
     }
 
     // Modo resumable (para videos grandes o clientes que prefieren PUT directo).
-    const { fileName, mimeType } = await req.json();
+    const { fileName, mimeType, subFolder } = await req.json();
     if (!fileName || !mimeType) {
       return new Response(
         JSON.stringify({ error: "fileName y mimeType son obligatorios" }),
@@ -114,6 +169,12 @@ Deno.serve(async (req) => {
         },
       );
     }
+
+    const folderId = await resolveTargetFolderId(
+      accessToken,
+      rootFolderId,
+      typeof subFolder === "string" ? subFolder : null,
+    );
 
     const origin = req.headers.get("Origin");
     const googleHeaders: Record<string, string> = {

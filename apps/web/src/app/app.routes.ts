@@ -84,6 +84,11 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./pages/game/game').then((m) => m.GamePage),
       },
+      {
+        path: 'drawings',
+        loadComponent: () =>
+          import('./pages/drawings/drawings').then((m) => m.DrawingsPage),
+      },
     ],
   },
   { path: '**', redirectTo: '' },
