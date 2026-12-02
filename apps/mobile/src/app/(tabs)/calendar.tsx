@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image, type ImageSource } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { FadeSlide } from '../../components/Motion';
 import { Page } from '../../components/Page';
 import { PrimaryButton } from '../../components/PrimaryButton';
@@ -20,10 +20,11 @@ import {
   loadFirstLocalImagesForSessions,
   loadMonthLocal,
 } from '../../lib/db';
+import { loadCompletedDrawingsForMonth } from '../../lib/drawings';
 import { resolveCategoryIcon, type IoniconName } from '../../lib/icons';
-import { resolveMediaImageSource } from '../../lib/media';
+import { buildDriveImageSource, resolveMediaImageSource } from '../../lib/media';
 import { getContrastTextColor } from '../../lib/theme';
-import type { LocalMediaItem, LocalSession } from '../../lib/types';
+import type { Drawing, LocalMediaItem, LocalSession } from '../../lib/types';
 
 const WEEKDAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 
@@ -57,16 +58,23 @@ export default function CalendarScreen() {
   const today = useMemo(() => new Date(), []);
   const [year, setYear] = useState(today.getFullYear());
   const [month, setMonth] = useState(today.getMonth() + 1);
+  const [calendarMode, setCalendarMode] = useState<'sessions' | 'drawings'>('sessions');
   const [selectedKey, setSelectedKey] = useState(() => dateKey(new Date()));
   const [sessions, setSessions] = useState<LocalSession[]>([]);
+  const [monthDrawings, setMonthDrawings] = useState<Drawing[]>([]);
+  const [viewingDrawing, setViewingDrawing] = useState<Drawing | null>(null);
   const [sessionPhotos, setSessionPhotos] = useState<
     Record<string, Pick<LocalMediaItem, 'drive_file_id' | 'local_uri'>>
   >({});
   const [refreshing, setRefreshing] = useState(false);
 
   const loadMonth = useCallback(async () => {
-    const rows = await loadMonthLocal(year, month);
+    const [rows, drawingsList] = await Promise.all([
+      loadMonthLocal(year, month),
+      loadCompletedDrawingsForMonth(year, month),
+    ]);
     setSessions(rows);
+    setMonthDrawings(drawingsList);
     const covers = await loadFirstLocalImagesForSessions(rows.map((r) => r.id));
     setSessionPhotos(covers);
   }, [year, month]);
@@ -101,6 +109,18 @@ export default function CalendarScreen() {
     }
     return map;
   }, [sessions]);
+
+  const drawingsByDay = useMemo(() => {
+    const map = new Map<string, Drawing[]>();
+    for (const drawing of monthDrawings) {
+      const key = (drawing.drawing_date ?? drawing.completed_at ?? '').slice(0, 10);
+      if (!key) continue;
+      const bucket = map.get(key) ?? [];
+      bucket.push(drawing);
+      map.set(key, bucket);
+    }
+    return map;
+  }, [monthDrawings]);
 
   const monthHours = useMemo(
     () =>
@@ -182,16 +202,27 @@ export default function CalendarScreen() {
       const key = dateKey(new Date(year, month - 1, dayNumber));
       const markers: CalendarMarker[] = [];
       let photoSource: ImageSource | null = null;
-      for (const session of sessionsByDay.get(key) ?? []) {
-        const color = session.category_color ?? '#94A3B8';
-        const icon = resolveCategoryIcon(session.category_icon);
-        if (!markers.some((m) => m.color === color && m.icon === icon)) {
-          markers.push({ color, icon });
+      if (calendarMode === 'drawings') {
+        const dayDrawings = drawingsByDay.get(key) ?? [];
+        if (dayDrawings.length > 0) {
+          markers.push({ color: theme.primary_color, icon: 'color-palette' });
+          const firstWithDrive = dayDrawings.find((d) => d.drive_file_id);
+          if (firstWithDrive?.drive_file_id) {
+            photoSource = buildDriveImageSource(firstWithDrive.drive_file_id, accessToken);
+          }
         }
-        if (!photoSource) {
-          const cover = sessionPhotos[session.id];
-          if (cover) {
-            photoSource = resolveMediaImageSource(cover, accessToken);
+      } else {
+        for (const session of sessionsByDay.get(key) ?? []) {
+          const color = session.category_color ?? '#94A3B8';
+          const icon = resolveCategoryIcon(session.category_icon);
+          if (!markers.some((m) => m.color === color && m.icon === icon)) {
+            markers.push({ color, icon });
+          }
+          if (!photoSource) {
+            const cover = sessionPhotos[session.id];
+            if (cover) {
+              photoSource = resolveMediaImageSource(cover, accessToken);
+            }
           }
         }
       }
@@ -201,16 +232,31 @@ export default function CalendarScreen() {
         key,
         isToday: key === todayKey,
         markers: markers.slice(0, 3),
-        hasEvent: eventKeys.has(key),
+        hasEvent: calendarMode === 'sessions' ? eventKeys.has(key) : false,
         photoSource,
       });
     }
     return grid;
-  }, [year, month, sessionsByDay, importantDates, sessionPhotos, accessToken]);
+  }, [
+    year,
+    month,
+    calendarMode,
+    sessionsByDay,
+    drawingsByDay,
+    importantDates,
+    sessionPhotos,
+    accessToken,
+    theme.primary_color,
+  ]);
 
   const selectedSessions = useMemo(
     () => sessionsByDay.get(selectedKey) ?? [],
     [sessionsByDay, selectedKey],
+  );
+
+  const selectedDrawings = useMemo(
+    () => drawingsByDay.get(selectedKey) ?? [],
+    [drawingsByDay, selectedKey],
   );
 
   const selectedHours = useMemo(
@@ -273,15 +319,19 @@ export default function CalendarScreen() {
             Calendario
           </Text>
           <Text style={{ color: mutedColor, fontSize: 13 }}>
-            {formatHours(monthHours)} · {sessions.length} salida(s) este mes
+            {calendarMode === 'drawings'
+              ? `${monthDrawings.length} dibujo(s) este mes · no cuentan como salidas`
+              : `${formatHours(monthHours)} · ${sessions.length} salida(s) este mes`}
           </Text>
         </View>
         <Pressable
           onPress={() =>
-            router.push({
-              pathname: '/session/[id]',
-              params: { id: 'new', date: selectedKey },
-            })
+            calendarMode === 'drawings'
+              ? router.push('/drawings')
+              : router.push({
+                  pathname: '/session/[id]',
+                  params: { id: 'new', date: selectedKey },
+                })
           }
           style={{
             backgroundColor: theme.primary_color,
@@ -293,11 +343,67 @@ export default function CalendarScreen() {
             gap: 4,
           }}
         >
-          <Ionicons name="add" size={18} color={onPrimary} />
+          <Ionicons
+            name={calendarMode === 'drawings' ? 'color-palette' : 'add'}
+            size={18}
+            color={onPrimary}
+          />
           <Text style={{ color: onPrimary, fontWeight: '700', fontSize: 13 }}>
-            Salida
+            {calendarMode === 'drawings' ? 'Dibujar' : 'Salida'}
           </Text>
         </Pressable>
+      </View>
+
+      <View
+        style={{
+          flexDirection: 'row',
+          backgroundColor: theme.surface_color,
+          borderRadius: 16,
+          padding: 4,
+          gap: 6,
+          borderWidth: 1,
+          borderColor: 'rgba(15, 23, 42, 0.06)',
+        }}
+      >
+        {(
+          [
+            { id: 'sessions', label: 'Salidas', icon: 'heart' },
+            { id: 'drawings', label: 'Dibujos', icon: 'color-palette' },
+          ] as const
+        ).map((tab) => {
+          const activeTab = calendarMode === tab.id;
+          return (
+            <Pressable
+              key={tab.id}
+              onPress={() => setCalendarMode(tab.id)}
+              style={{
+                flex: 1,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                paddingVertical: 9,
+                borderRadius: 12,
+                backgroundColor: activeTab ? theme.primary_color : 'transparent',
+              }}
+            >
+              <Ionicons
+                name={tab.icon}
+                size={15}
+                color={activeTab ? onPrimary : mutedColor}
+              />
+              <Text
+                style={{
+                  fontWeight: '800',
+                  fontSize: 13,
+                  color: activeTab ? onPrimary : onSurface,
+                }}
+              >
+                {tab.label}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
 
       <FadeSlide delay={40}>
@@ -513,7 +619,7 @@ export default function CalendarScreen() {
         </View>
       </FadeSlide>
 
-      {categories.length > 0 ? (
+      {calendarMode === 'sessions' && categories.length > 0 ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {categories.map((category) => (
             <View
@@ -541,6 +647,96 @@ export default function CalendarScreen() {
         </View>
       ) : null}
 
+      {calendarMode === 'drawings' ? (
+        <View style={{ gap: 10 }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'baseline',
+              justifyContent: 'space-between',
+            }}
+          >
+            <Text
+              style={{
+                fontSize: 17,
+                fontWeight: '800',
+                color: onBackground,
+                textTransform: 'capitalize',
+              }}
+            >
+              {selectedLabel}
+            </Text>
+            <Text style={{ fontSize: 13, fontWeight: '700', color: theme.primary_color }}>
+              {selectedDrawings.length} dibujo(s)
+            </Text>
+          </View>
+
+          {selectedDrawings.length > 0 ? (
+            selectedDrawings.map((item) => {
+              const src = item.drive_file_id
+                ? buildDriveImageSource(item.drive_file_id, accessToken)
+                : null;
+              return (
+                <Pressable
+                  key={item.id}
+                  onPress={() => setViewingDrawing(item)}
+                  style={{
+                    backgroundColor: theme.surface_color,
+                    borderRadius: 18,
+                    padding: 12,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 12,
+                    borderWidth: 1,
+                    borderColor: 'rgba(15, 23, 42, 0.06)',
+                  }}
+                >
+                  {src ? (
+                    <Image
+                      source={src}
+                      style={{
+                        width: 64,
+                        height: 64,
+                        borderRadius: 14,
+                        backgroundColor: '#FFFFFF',
+                      }}
+                      contentFit="cover"
+                    />
+                  ) : null}
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={{ fontSize: 15, fontWeight: '800', color: onSurface }}>
+                      {item.title}
+                    </Text>
+                    <Text style={{ fontSize: 12, color: mutedColor }}>
+                      Guardado en Velyeli/Dibujos · Toca para ver en grande
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={theme.primary_color} />
+                </Pressable>
+              );
+            })
+          ) : (
+            <View
+              style={{
+                backgroundColor: theme.surface_color,
+                borderRadius: 18,
+                padding: 18,
+                alignItems: 'center',
+                gap: 10,
+              }}
+            >
+              <Text style={{ color: mutedColor, fontSize: 14 }}>
+                No hay dibujos terminados en esta fecha.
+              </Text>
+              <PrimaryButton
+                label="Ir al estudio de dibujo 🎨"
+                variant="outline"
+                onPress={() => router.push('/drawings')}
+              />
+            </View>
+          )}
+        </View>
+      ) : (
       <View style={{ gap: 10 }}>
         <View
           style={{
@@ -789,6 +985,66 @@ export default function CalendarScreen() {
           </View>
         )}
       </View>
+      )}
+
+      <Modal
+        visible={Boolean(viewingDrawing)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setViewingDrawing(null)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(15, 23, 42, 0.75)',
+            justifyContent: 'center',
+            padding: 18,
+          }}
+        >
+          <View
+            style={{
+              backgroundColor: theme.surface_color,
+              borderRadius: 24,
+              padding: 18,
+              gap: 12,
+            }}
+          >
+            {viewingDrawing ? (
+              <>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  <Text style={{ fontSize: 17, fontWeight: '800', color: onSurface }}>
+                    {viewingDrawing.title}
+                  </Text>
+                  <Pressable onPress={() => setViewingDrawing(null)}>
+                    <Ionicons name="close" size={24} color={onSurface} />
+                  </Pressable>
+                </View>
+                {viewingDrawing.drive_file_id ? (
+                  <Image
+                    source={
+                      buildDriveImageSource(viewingDrawing.drive_file_id, accessToken) ??
+                      undefined
+                    }
+                    style={{
+                      width: '100%',
+                      aspectRatio: 1,
+                      borderRadius: 16,
+                      backgroundColor: '#FFFFFF',
+                    }}
+                    contentFit="contain"
+                  />
+                ) : null}
+              </>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
     </Page>
   );
 }

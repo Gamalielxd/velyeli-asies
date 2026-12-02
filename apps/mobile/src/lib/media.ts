@@ -110,6 +110,7 @@ const DIRECT_PROXY_MAX_BYTES = 8 * 1024 * 1024;
 export async function uploadAssetToDrive(
   asset: PickedMediaAsset,
   prefix = 'velyeli',
+  subFolder?: string,
 ): Promise<{
   driveFileId: string;
   mimeType: string;
@@ -120,7 +121,7 @@ export async function uploadAssetToDrive(
     asset.type === 'video' || Boolean(asset.mimeType?.startsWith('video/'));
   const mimeType =
     asset.mimeType || (isVideo ? 'video/mp4' : 'image/jpeg');
-  const ext = isVideo ? 'mp4' : 'jpg';
+  const ext = isVideo ? 'mp4' : mimeType === 'image/png' ? 'png' : 'jpg';
   const rawName = asset.fileName || `${prefix}-${Date.now()}.${ext}`;
   const fileName = `${Date.now()}-${rawName}`;
 
@@ -139,6 +140,9 @@ export async function uploadAssetToDrive(
       } as unknown as Blob);
       form.append('fileName', fileName);
       form.append('mimeType', mimeType);
+      if (subFolder) {
+        form.append('subFolder', subFolder);
+      }
 
       const { data, error } = await supabase.functions.invoke(
         'drive-upload-url',
@@ -170,6 +174,7 @@ export async function uploadAssetToDrive(
       fileName,
       mimeType,
       fileSize,
+      ...(subFolder ? { subFolder } : {}),
     },
   });
 
@@ -245,4 +250,35 @@ export async function softDeleteMediaItem(id: string): Promise<void> {
     .eq('id', id);
 
   if (error) throw error;
+}
+
+export async function uploadBase64PngToDrive(
+  base64Data: string,
+  fileName: string,
+  subFolder?: string,
+): Promise<string> {
+  const cleanBase64 = base64Data.replace(/^data:image\/png;base64,/, '');
+  const tmpFile = new File(
+    Paths.cache,
+    `drawing-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.png`,
+  );
+  tmpFile.create({ overwrite: true });
+  tmpFile.write(cleanBase64, { encoding: 'base64' });
+
+  try {
+    const uploaded = await uploadAssetToDrive(
+      {
+        uri: tmpFile.uri,
+        fileName,
+        mimeType: 'image/png',
+        fileSize: tmpFile.size || undefined,
+        type: 'image',
+      },
+      'dibujo',
+      subFolder,
+    );
+    return uploaded.driveFileId;
+  } finally {
+    safeDeleteLocalFile(tmpFile.uri);
+  }
 }

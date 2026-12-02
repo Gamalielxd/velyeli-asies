@@ -57,10 +57,10 @@ velyeli-asies/
 │   │   ├── src/app/layout/     # Shell con barra superior y navegación inferior flotante
 │   │   └── src/app/pages/      # Dashboard, Calendar, DayDetail, SessionEditor, Dates, Summaries, Settings, Themes, Game, Drawings, Songs
 │   └── mobile/                 # App Android Expo 58 / React Native 0.88 (Expo Router)
-│       ├── src/lib/            # SQLite (db.ts), Sync (sync.ts), Auth/Context, Media, Notifications, Biometrics, Icons
-│       ├── src/components/     # Page (pull-to-refresh), TopToast, ConfirmModal, Avatar, AvatarCropModal, Motion, MediaVideoPlayer
+│       ├── src/lib/            # SQLite (db.ts), Sync (sync.ts), Auth/Context, Media, Notifications, Biometrics, Icons, Songs, Drawings
+│       ├── src/components/     # Page (pull-to-refresh), TopToast, ConfirmModal, Avatar, AvatarCropModal, Motion, MediaVideoPlayer, YouTubeClipPlayer, DrawingCanvasWebView
 │       ├── src/widgets/        # Widget nativo de Android (VelyeliWidget)
-│       └── src/app/            # Login, Onboarding, Tabs (Dashboard, Calendar, Settings), Session/[id], Game
+│       └── src/app/            # Login, Onboarding, Tabs (Dashboard, Calendar, Settings), Session/[id], Game, Drawings, Songs
 ├── supabase/
 │   ├── migrations/             # 6 migraciones SQL (esquema, seed, realtime, game_records, drawings, song_dedications)
 │   └── functions/              # _shared/google-auth.ts, drive-upload-url, drive-media
@@ -90,8 +90,8 @@ velyeli-asies/
 | Ajustes organizados en secciones colapsables (acordeón) | ✅ | ✅ |
 | Modales de advertencia y confirmación estilo SweetAlert al eliminar | ✅ | ✅ |
 | Mini juego **Flappy Velyeli** (pajarito = foto de tu pareja) | ✅ *(con pantalla completa)* | ✅ *(offline + sync)* |
-| Estudio de dibujo colaborativo por capas (máx. 5 capas, `1080×1080`, `Velyeli/Dibujos`) | ✅ *(con modo `Salidas \| Dibujos` en Calendario)* | ❌ *(solo en Web)* |
-| Canciones dedicadas (fragmento exacto de YouTube, mensaje personal, novedad 24h en Inicio) | ✅ *(con historial mixtape + link Spotify)* | ❌ *(solo en Web)* |
+| Estudio de dibujo colaborativo por capas (máx. 5 capas, `1080×1080`, `Velyeli/Dibujos`) | ✅ *(con modo `Salidas \| Dibujos` en Calendario)* | ✅ *(con modo `Salidas \| Dibujos` en Calendario)* |
+| Canciones dedicadas (fragmento exacto de YouTube, mensaje personal, novedad 24h en Inicio) | ✅ *(con historial mixtape + link Spotify)* | ✅ *(con tarjeta 24h en Inicio + mixtape)* |
 | Gestión completa de Fechas importantes y Recordatorios recurrentes | ✅ | 🟡 Solo consulta en Inicio/Calendario |
 | Resúmenes Mensual y Anual (*Wrapped*) + récords del juego | ✅ | ❌ *(solo en Web)* |
 | Exportación de respaldo JSON local y copia a Google Drive (incluye juegos, dibujos y canciones) | ✅ | ❌ *(solo en Web)* |
@@ -190,7 +190,7 @@ velyeli-asies/
 ## 7. Limitaciones actuales conocidas
 
 1. **Paridad incompleta entre Web y Android:**
-   - La app Android aún no incluye las pantallas de **Estudio de dibujo colaborativo**, modo `Dibujos` en Calendario, **Resúmenes (Mensual / Anual Wrapped)**, gestión/creación de **Fechas importantes y Recordatorios**, ni la descarga/respaldo de **Backup JSON** (hoy disponibles solo en la Web PWA).
+   - La app Android aún no incluye las pantallas de **Resúmenes (Mensual / Anual Wrapped)**, gestión/creación de **Fechas importantes y Recordatorios**, ni la descarga/respaldo de **Backup JSON** (hoy disponibles solo en la Web PWA).
 2. **Escritura offline parcial:**
    - En **Android**, el cronómetro, crear/editar/borrar salidas, subir/quitar fotos y jugar Flappy Velyeli funcionan 100% sin conexión; sin embargo, cambios en **Ajustes** (crear temas, editar categorías, actualizar fechas, cambiar avatar) todavía requieren internet en el momento.
    - En **Web PWA (iPhone)**, el caché offline en `localStorage` permite **consultar** sin conexión, pero aún no existe cola de escritura en IndexedDB para iniciar cronómetro o guardar salidas sin señal.
