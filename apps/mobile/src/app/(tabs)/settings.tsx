@@ -5,6 +5,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pressable, Switch, Text, TextInput, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { Avatar } from '../../components/Avatar';
+import {
+  AvatarCropModal,
+  type PendingAvatarCrop,
+} from '../../components/AvatarCropModal';
 import { Field } from '../../components/Field';
 import { Page } from '../../components/Page';
 import { PrimaryButton } from '../../components/PrimaryButton';
@@ -19,6 +23,7 @@ import { pendingLocalMediaUploads, pendingLocalSessions } from '../../lib/db';
 import { getErrorMessage } from '../../lib/errors';
 import { CATEGORY_ICONS, resolveCategoryIcon } from '../../lib/icons';
 import { getContrastTextColor } from '../../lib/theme';
+import type { PickedMediaAsset } from '../../lib/media';
 import { updateTimerWidget } from '../../widgets/VelyeliWidget';
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -98,6 +103,8 @@ export default function SettingsScreen() {
   const [names, setNames] = useState<string[]>([]);
   const [birthDates, setBirthDates] = useState<string[]>([]);
   const [uploadingAvatarId, setUploadingAvatarId] = useState<string | null>(null);
+  const [pendingAvatarCrop, setPendingAvatarCrop] =
+    useState<PendingAvatarCrop | null>(null);
 
   const [newCategoryName, setNewCategoryName] = useState('');
   const [newCategoryColor, setNewCategoryColor] = useState('#FF5C8A');
@@ -180,22 +187,29 @@ export default function SettingsScreen() {
 
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.8,
+      allowsEditing: false,
+      quality: 1,
     });
     if (res.canceled || !res.assets[0]) return;
 
     const asset = res.assets[0];
+    setPendingAvatarCrop({
+      userId,
+      uri: asset.uri,
+      width: asset.width ?? 1000,
+      height: asset.height ?? 1000,
+      fileName: asset.fileName,
+    });
+  }
+
+  async function handleConfirmAvatarCrop(
+    userId: string,
+    croppedAsset: PickedMediaAsset,
+  ) {
+    setPendingAvatarCrop(null);
     setUploadingAvatarId(userId);
     try {
-      await uploadUserAvatar(userId, {
-        uri: asset.uri,
-        fileName: asset.fileName,
-        mimeType: asset.mimeType,
-        fileSize: asset.fileSize,
-        type: 'image',
-      });
+      await uploadUserAvatar(userId, croppedAsset);
       showToast('success', 'Foto actualizada', 'Tu avatar ya está sincronizado.');
     } catch (err) {
       showToast('error', 'No se pudo subir', getErrorMessage(err));
@@ -1135,6 +1149,12 @@ export default function SettingsScreen() {
           onPress={() => void signOut()}
         />
       </AccordionItem>
+
+      <AvatarCropModal
+        pending={pendingAvatarCrop}
+        onCancel={() => setPendingAvatarCrop(null)}
+        onConfirm={(uid, asset) => void handleConfirmAvatarCrop(uid, asset)}
+      />
     </Page>
   );
 }

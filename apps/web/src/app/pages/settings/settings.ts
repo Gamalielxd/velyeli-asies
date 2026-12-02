@@ -8,6 +8,7 @@ import { ThemesService } from '../../core/themes.service';
 import { MediaService } from '../../core/media.service';
 import { SupabaseService } from '../../core/supabase.service';
 import { ConfirmService } from '../../core/confirm.service';
+import { AvatarCropper } from '../../components/avatar-cropper/avatar-cropper';
 import { CATEGORY_ICONS, categoryIconPath } from '../../core/category-icons';
 import { environment } from '../../../environments/environment';
 
@@ -23,7 +24,7 @@ type SectionKey = 'people' | 'appearance' | 'categories' | 'dates' | 'backup' | 
 
 @Component({
   selector: 'app-settings',
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, AvatarCropper],
   template: `
     <header class="page-head">
       <div>
@@ -297,6 +298,11 @@ type SectionKey = 'people' | 'appearance' | 'categories' | 'dates' | 'backup' | 
         </div>
       }
     </section>
+    <app-avatar-cropper
+      [file]="pendingAvatar()?.file ?? null"
+      (cancel)="cancelAvatarCrop()"
+      (cropped)="confirmAvatarCrop($event)"
+    />
   `,
   styleUrl: './settings.css',
 })
@@ -315,6 +321,7 @@ export class SettingsPage {
   readonly saving = signal(false);
   readonly backingUp = signal(false);
   readonly uploadingAvatar = signal<string | null>(null);
+  readonly pendingAvatar = signal<{ person: PersonForm; file: File } | null>(null);
   readonly avatarUrls = signal(new Map<string, string>());
   readonly error = signal<string | null>(null);
   readonly message = signal<string | null>(null);
@@ -367,16 +374,31 @@ export class SettingsPage {
     this.avatarUrls.set(next);
   }
 
-  async uploadAvatar(person: PersonForm, event: Event): Promise<void> {
+  uploadAvatar(person: PersonForm, event: Event): void {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
+    input.value = '';
     if (!file) return;
+    this.error.set(null);
+    this.message.set(null);
+    this.pendingAvatar.set({ person, file });
+  }
 
+  cancelAvatarCrop(): void {
+    this.pendingAvatar.set(null);
+  }
+
+  async confirmAvatarCrop(croppedFile: File): Promise<void> {
+    const target = this.pendingAvatar();
+    this.pendingAvatar.set(null);
+    if (!target) return;
+
+    const { person } = target;
     this.error.set(null);
     this.message.set(null);
     this.uploadingAvatar.set(person.id);
     try {
-      const driveRef = await this.media.uploadAvatar(person.id, file);
+      const driveRef = await this.media.uploadAvatar(person.id, croppedFile);
       await this.settings.updateUser(person.id, { avatar_url: driveRef });
       person.avatar_url = driveRef;
       await this.resolveAvatars();
@@ -385,7 +407,6 @@ export class SettingsPage {
       this.error.set(err instanceof Error ? err.message : String(err));
     } finally {
       this.uploadingAvatar.set(null);
-      input.value = '';
     }
   }
 
