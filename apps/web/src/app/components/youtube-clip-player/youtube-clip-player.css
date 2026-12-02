@@ -1,0 +1,166 @@
+.yt-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.yt-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #141218;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 18%, transparent);
+  box-shadow: 0 12px 26px -14px rgba(0, 0, 0, 0.45);
+}
+
+.yt-host,
+.yt-host :is(iframe, div) {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border: 0;
+}
+
+.yt-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 18px;
+  text-align: center;
+  background: rgba(18, 15, 22, 0.88);
+  color: #fff;
+  font-size: 0.86rem;
+}
+
+.yt-overlay.error strong {
+  font-size: 0.96rem;
+  color: #ffd1dc;
+}
+
+.yt-overlay.error p {
+  margin: 0;
+  max-width: 320px;
+  opacity: 0.9;
+  line-height: 1.4;
+}
+
+.yt-ext-link {
+  margin-top: 4px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 0.8rem;
+}
+
+.clip-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.clip-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+}
+
+.clip-pill {
+  font-weight: 700;
+  color: var(--color-primary);
+}
+
+.clip-time {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+  font-weight: 600;
+}
+
+.clip-progress {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-primary) 16%, transparent);
+  overflow: hidden;
+}
+
+.clip-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--color-primary), var(--color-accent));
+  transition: width 0.2s linear;
+}
+
+.clip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.clip-btn {
+  border: 1px solid color-mix(in srgb, var(--color-primary) 24%, transparent);
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
+  color: var(--color-on-surface);
+  border-radius: 999px;
+  padding: 8px 13px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.16s ease, background-color 0.16s ease;
+}
+
+.clip-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-primary) 14%, var(--color-surface));
+}
+
+.clip-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.clip-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.clip-btn.primary {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  border-color: transparent;
+}
+
+.clip-btn.primary:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+
+.clip-btn.active {
+  background: color-mix(in srgb, var(--color-primary) 18%, var(--color-surface));
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.preview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.preview-bar .muted {
+  opacity: 0.68;
+}

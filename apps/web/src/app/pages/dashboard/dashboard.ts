@@ -1,11 +1,13 @@
 import { Component, OnDestroy, computed, effect, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TimerCard } from '../../components/timer-card/timer-card';
+import { YouTubeClipPlayer } from '../../components/youtube-clip-player/youtube-clip-player';
 import { SessionsService } from '../../core/sessions.service';
 import { SettingsService } from '../../core/settings.service';
 import { ImportantDatesService } from '../../core/important-dates.service';
 import { SummariesService } from '../../core/summaries.service';
 import { MediaService } from '../../core/media.service';
+import { SongsService } from '../../core/songs.service';
 import { ImportantDate, MonthlySummary, Session } from '../../core/models';
 import {
   daysSince,
@@ -13,6 +15,7 @@ import {
   nextAnniversary,
   parseDateKey,
 } from '../../core/date.utils';
+import { remainingNoveltyLabel } from '../../core/song.utils';
 
 interface UpcomingEvent {
   title: string;
@@ -24,7 +27,7 @@ interface UpcomingEvent {
 
 @Component({
   selector: 'app-dashboard',
-  imports: [RouterLink, TimerCard],
+  imports: [RouterLink, TimerCard, YouTubeClipPlayer],
   template: `
     <section class="hero hero-row">
       <a class="hero-avatar" routerLink="/settings" aria-label="Cambiar foto de perfil">
@@ -45,6 +48,42 @@ interface UpcomingEvent {
         <span>Jugar</span>
       </a>
     </section>
+
+    @if (featuredSong(); as song) {
+      <section class="song-hero" aria-label="Canción dedicada reciente">
+        <div class="song-hero-top">
+          <span class="song-badge">🎵 {{ songAuthorLabel(song.created_by) }}</span>
+          <span class="song-ttl">{{ songRemainingLabel() }}</span>
+        </div>
+
+        <blockquote class="song-hero-msg">“{{ song.message }}”</blockquote>
+
+        @if (song.song_title) {
+          <p class="song-hero-title">{{ song.song_title }}</p>
+        }
+
+        <app-youtube-clip-player
+          [videoId]="song.youtube_video_id"
+          [startSeconds]="song.start_seconds"
+          [endSeconds]="song.end_seconds"
+          mode="dedication"
+        />
+
+        <div class="song-hero-foot">
+          @if (song.spotify_url) {
+            <a
+              class="song-spotify"
+              [href]="song.spotify_url"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Abrir en Spotify ↗
+            </a>
+          }
+          <a class="song-all-link" routerLink="/songs">Ver mixtape o dedicar otra →</a>
+        </div>
+      </section>
+    }
 
     <app-timer-card
       [active]="active()"
@@ -121,8 +160,9 @@ interface UpcomingEvent {
         <div class="actions">
           <a class="action" routerLink="/sessions/new">Registrar salida</a>
           <a class="action" routerLink="/drawings">🎨 Dibujar juntos</a>
+          <a class="action" routerLink="/songs">🎵 Canciones</a>
           <a class="action" routerLink="/calendar">Abrir calendario</a>
-          <a class="action" routerLink="/themes">Cambiar tema</a>
+          <a class="action span-2" routerLink="/themes">Cambiar tema</a>
         </div>
       </article>
     </section>
@@ -135,6 +175,7 @@ export class DashboardPage implements OnDestroy {
   private readonly importantDates = inject(ImportantDatesService);
   private readonly summaries = inject(SummariesService);
   private readonly media = inject(MediaService);
+  private readonly songs = inject(SongsService);
 
   readonly now = signal(Date.now());
   readonly busy = signal(false);
@@ -160,6 +201,11 @@ export class DashboardPage implements OnDestroy {
   readonly activeStartedBy = computed(() =>
     this.settings.userNameById(this.active()?.created_by),
   );
+  readonly featuredSong = computed(() => this.songs.latestNovelty(this.now()));
+  readonly songRemainingLabel = computed(() => {
+    const song = this.featuredSong();
+    return song ? remainingNoveltyLabel(song, this.now()) : '';
+  });
 
   readonly stats = computed(() => {
     const settings = this.settings.settings();
@@ -205,9 +251,11 @@ export class DashboardPage implements OnDestroy {
   private async load(): Promise<void> {
     try {
       await this.settings.ensureLoaded();
+      this.songs.ensureRealtime();
       await Promise.all([
         this.sessions.refreshActive(),
         this.importantDates.load(),
+        this.songs.load().catch(() => undefined),
       ]);
       await Promise.all([this.refreshPending(), this.refreshSummary()]);
     } catch (err) {
@@ -260,6 +308,18 @@ export class DashboardPage implements OnDestroy {
     }
   }
 
+  songAuthorLabel(userId: string | null): string {
+    const name = this.settings.userNameById(userId);
+    const me = this.currentUser()?.id;
+    if (name && userId && me && userId !== me) {
+      return `${name} te dedicó una canción`;
+    }
+    if (name) {
+      return `Canción dedicada por ${name}`;
+    }
+    return 'Nueva canción dedicada';
+  }
+
   private toUpcoming(date: ImportantDate): UpcomingEvent | null {
     if (date.date_type === 'ONE_TIME') {
       const target = parseDateKey(date.event_date.slice(0, 10));
@@ -267,7 +327,7 @@ export class DashboardPage implements OnDestroy {
       const days = Math.round(
         (Date.UTC(target.getFullYear(), target.getMonth(), target.getDate()) -
           Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) /
-          86_400_000,
+        86_400_000,
       );
       if (days < 0) return null;
       return {
@@ -360,7 +420,7 @@ export class DashboardPage implements OnDestroy {
           Math.round(
             (Date.UTC(candidate.getFullYear(), candidate.getMonth(), candidate.getDate()) -
               todayUtc) /
-              86_400_000,
+            86_400_000,
           ),
         ),
       };

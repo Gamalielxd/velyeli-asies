@@ -193,6 +193,33 @@ export interface DrawingLayer {
   updated_at: string;
 }
 
+export interface SongDedication {
+  id: string;
+  youtube_video_id: string;
+  youtube_url: string;
+  song_title: string | null;
+  message: string;
+  start_seconds: number;
+  end_seconds: number | null;
+  video_duration_seconds: number | null;
+  spotify_url: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface SongDedicationInput {
+  youtube_video_id: string;
+  youtube_url: string;
+  song_title: string | null;
+  message: string;
+  start_seconds: number;
+  end_seconds: number | null;
+  video_duration_seconds: number | null;
+  spotify_url: string | null;
+}
+
 export interface SessionInput {
   category_id: string | null;
   title: string | null;

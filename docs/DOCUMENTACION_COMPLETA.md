@@ -24,8 +24,8 @@ flowchart TD
 
     subgraph Supabase["Supabase (knitflixizqzlerrctpn)"]
         AUTH["Supabase Auth\nGoogle OAuth + PKCE"]
-        DB["PostgreSQL + RLS\n11 tablas + 3 vistas"]
-        RT["Supabase Realtime\nWebSockets tabla sessions"]
+        DB["PostgreSQL + RLS\n12 tablas + 3 vistas"]
+        RT["Supabase Realtime\nWebSockets sessions / song_dedications"]
         EF_UP["Edge Function\ndrive-upload-url"]
         EF_MD["Edge Function\ndrive-media"]
     end
@@ -52,17 +52,17 @@ flowchart TD
 velyeli-asies/
 ├── apps/
 │   ├── web/                    # PWA Angular 22 (standalone components, Signals, Vitest)
-│   │   ├── src/app/core/       # Servicios de Auth, DB, Media, OfflineCache, Confirm, GameRecords
-│   │   ├── src/app/components/ # DotsCalendar, TimerCard, MediaGallery, ConfirmDialog
+│   │   ├── src/app/core/       # Servicios de Auth, DB, Media, OfflineCache, Confirm, GameRecords, Drawings, Songs
+│   │   ├── src/app/components/ # DotsCalendar, TimerCard, MediaGallery, ConfirmDialog, AvatarCropper, YouTubeClipPlayer
 │   │   ├── src/app/layout/     # Shell con barra superior y navegación inferior flotante
-│   │   └── src/app/pages/      # Dashboard, Calendar, DayDetail, SessionEditor, Dates, Summaries, Settings, Themes, Game
+│   │   └── src/app/pages/      # Dashboard, Calendar, DayDetail, SessionEditor, Dates, Summaries, Settings, Themes, Game, Drawings, Songs
 │   └── mobile/                 # App Android Expo 58 / React Native 0.88 (Expo Router)
 │       ├── src/lib/            # SQLite (db.ts), Sync (sync.ts), Auth/Context, Media, Notifications, Biometrics, Icons
-│       ├── src/components/     # Page (pull-to-refresh), TopToast, ConfirmModal, Avatar, Motion, MediaVideoPlayer
+│       ├── src/components/     # Page (pull-to-refresh), TopToast, ConfirmModal, Avatar, AvatarCropModal, Motion, MediaVideoPlayer
 │       ├── src/widgets/        # Widget nativo de Android (VelyeliWidget)
 │       └── src/app/            # Login, Onboarding, Tabs (Dashboard, Calendar, Settings), Session/[id], Game
 ├── supabase/
-│   ├── migrations/             # 4 migraciones SQL (esquema, seed, realtime, game_records)
+│   ├── migrations/             # 6 migraciones SQL (esquema, seed, realtime, game_records, drawings, song_dedications)
 │   └── functions/              # _shared/google-auth.ts, drive-upload-url, drive-media
 ├── docs/                       # Especificación original, arquitectura, temas y esta documentación
 └── README.md                   # Guía rápida de instalación y despliegue
@@ -91,9 +91,10 @@ velyeli-asies/
 | Modales de advertencia y confirmación estilo SweetAlert al eliminar | ✅ | ✅ |
 | Mini juego **Flappy Velyeli** (pajarito = foto de tu pareja) | ✅ *(con pantalla completa)* | ✅ *(offline + sync)* |
 | Estudio de dibujo colaborativo por capas (máx. 5 capas, `1080×1080`, `Velyeli/Dibujos`) | ✅ *(con modo `Salidas \| Dibujos` en Calendario)* | ❌ *(solo en Web)* |
+| Canciones dedicadas (fragmento exacto de YouTube, mensaje personal, novedad 24h en Inicio) | ✅ *(con historial mixtape + link Spotify)* | ❌ *(solo en Web)* |
 | Gestión completa de Fechas importantes y Recordatorios recurrentes | ✅ | 🟡 Solo consulta en Inicio/Calendario |
 | Resúmenes Mensual y Anual (*Wrapped*) + récords del juego | ✅ | ❌ *(solo en Web)* |
-| Exportación de respaldo JSON local y copia a Google Drive (incluye juegos y dibujos) | ✅ | ❌ *(solo en Web)* |
+| Exportación de respaldo JSON local y copia a Google Drive (incluye juegos, dibujos y canciones) | ✅ | ❌ *(solo en Web)* |
 | Bloqueo biométrico (huella / rostro) | ❌ | ✅ |
 
 ### Detalle de módulos principales
@@ -138,6 +139,7 @@ velyeli-asies/
 | `game_records` | Récord mensual (`best_score`, `games_played`) por `(user_id, year, month)` para Flappy Velyeli. |
 | `drawings` | Dibujos colaborativos (`IN_PROGRESS` único a la vez → `COMPLETED` con `drive_file_id` en `Velyeli/Dibujos` y `drawing_date`). |
 | `drawing_layers` | Capas vectoriales temporales (máx. 5, `z_index`, `visible`, `opacity`, `locked`, `strokes` JSONB); se borran automáticamente al finalizar el dibujo. |
+| `song_dedications` | Canciones dedicadas de YouTube con fragmento exacto (`start_seconds`, `end_seconds`, `video_duration_seconds`), mensaje personalizable y enlace opcional a Spotify. Publicada en `supabase_realtime`. |
 
 ### Vistas analíticas (`security_invoker = true`)
 
@@ -161,7 +163,7 @@ velyeli-asies/
 ## 5. Seguridad y privacidad
 
 ### Controles activos
-- **Aislamiento en base de datos:** RLS obligatorio en las 9 tablas basado en `public.is_allowed_user()`, que valida el correo del JWT autenticado contra `allowed_users`.
+- **Aislamiento en base de datos:** RLS obligatorio en las 12 tablas basado en `public.is_allowed_user()`, que valida el correo del JWT autenticado contra `allowed_users`.
 - **Edge Functions autenticadas:** Tanto `drive-upload-url` como `drive-media` ejecutan `verifyAuthorizedUser()` (validando el JWT con `supabase.auth.getUser(token)` y verificando pertenencia en `public.allowed_users` + `ALLOWED_EMAILS`). Ambas se despliegan con `--no-verify-jwt` para compatibilidad con llaves modernas `sb_publishable_...` y etiquetas `<img/video src>`.
 - **Secretos fuera del repositorio:** `.env` y `apps/mobile/.env` están en `.gitignore`; las credenciales de Google Drive (`GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`) existen únicamente en Supabase Secrets.
 - **Privacidad en dispositivo:** Bloqueo biométrico opcional en Android y carpeta privada en Google Drive sin enlaces públicos.
@@ -177,7 +179,7 @@ velyeli-asies/
 | Tarea | Comando |
 | --- | --- |
 | Build producción Web | `cd apps/web && npm run build` |
-| Tests unitarios Web (Vitest, 23 tests) | `cd apps/web && npm test -- --watch=false` |
+| Tests unitarios Web (Vitest, 28 tests) | `cd apps/web && npm test -- --watch=false` |
 | Verificación TypeScript Móvil | `cd apps/mobile && npx tsc --noEmit` |
 | Generar APK Android (EAS Cloud) | `cd apps/mobile && npx eas-cli@latest build --platform android --profile preview` |
 | Desplegar Edge Functions | `npx supabase functions deploy drive-upload-url --no-verify-jwt` y `drive-media --no-verify-jwt` |
@@ -205,7 +207,7 @@ velyeli-asies/
    - Supabase Free puede pausar el proyecto si pasa 7 días consecutivos sin ninguna consulta (basta abrir la app una vez a la semana o usar ping programado).
    - En Android, compilar APKs depende de la cuota mensual gratuita de **EAS Build** (al no haber Android SDK instalado localmente en la PC).
 7. **Cobertura de pruebas automatizadas:**
-   - `apps/web` cuenta con 20 tests Vitest (utilidades de fechas, temas, calendario, récords del juego y persistencia mockeada), pero `apps/mobile` aún solo valida tipado (`tsc --noEmit`) y no tiene tests unitarios para `db.ts`/`sync.ts` ni pruebas E2E de interfaz.
+   - `apps/web` cuenta con 28 tests Vitest (utilidades de fechas, temas, calendario, dibujos, canciones, récords del juego y persistencia mockeada), pero `apps/mobile` aún solo valida tipado (`tsc --noEmit`) y no tiene tests unitarios para `db.ts`/`sync.ts` ni pruebas E2E de interfaz.
 
 ---
 

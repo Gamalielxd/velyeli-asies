@@ -519,6 +519,7 @@ export class SettingsPage {
         monthlyRes,
         gamesRes,
         drawingsRes,
+        songsRes,
       ] = await Promise.all([
         this.supabase.from('allowed_users').select('*'),
         this.supabase.from('app_settings').select('*'),
@@ -530,6 +531,7 @@ export class SettingsPage {
         this.supabase.from('monthly_themes').select('*'),
         this.supabase.from('game_records').select('*'),
         this.supabase.from('drawings').select('*'),
+        this.supabase.from('song_dedications').select('*'),
       ]);
 
       const firstError =
@@ -542,7 +544,8 @@ export class SettingsPage {
         themesRes.error ||
         monthlyRes.error ||
         gamesRes.error ||
-        drawingsRes.error;
+        drawingsRes.error ||
+        songsRes.error;
       if (firstError) throw firstError;
 
       const exportedAt = new Date().toISOString();
@@ -560,6 +563,7 @@ export class SettingsPage {
           monthly_themes: monthlyRes.data ?? [],
           game_records: gamesRes.data ?? [],
           drawings: drawingsRes.data ?? [],
+          song_dedications: songsRes.data ?? [],
         },
       };
 
