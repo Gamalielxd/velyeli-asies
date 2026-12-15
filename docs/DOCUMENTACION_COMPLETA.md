@@ -22,7 +22,7 @@ flowchart TD
         M["App Android (apps/mobile)\nExpo 58 / React Native 0.88\nSQLite + Widget + Notifee"]
     end
 
-    subgraph Supabase["Supabase (knitflixizqzlerrctpn)"]
+    subgraph Supabase["Supabase (Proyecto privado)"]
         AUTH["Supabase Auth\nGoogle OAuth + PKCE"]
         DB["PostgreSQL + RLS\n12 tablas + 3 vistas"]
         RT["Supabase Realtime\nWebSockets sessions / song_dedications"]
@@ -183,7 +183,7 @@ velyeli-asies/
 | Verificación TypeScript Móvil | `cd apps/mobile && npx tsc --noEmit` |
 | Generar APK Android (EAS Cloud) | `cd apps/mobile && npx eas-cli@latest build --platform android --profile preview` |
 | Desplegar Edge Functions | `npx supabase functions deploy drive-upload-url --no-verify-jwt` y `drive-media --no-verify-jwt` |
-| Desplegar Web | Automático en Vercel (`https://velyeli.vercel.app`) al hacer push a `main` |
+| Desplegar Web | Automático en Vercel (`https://tu-app.vercel.app`) al hacer push a `main` |
 
 ---
 

@@ -1,7 +1,9 @@
+import { GENERATED_ENV } from './environment.generated';
+
 export const environment = {
   production: true,
-  supabaseUrl: 'https://knitflixizqzlerrctpn.supabase.co',
-  supabaseAnonKey: 'sb_publishable_GfGg38EZwUX2-v4E8ITINQ_Ajtr1BgK',
+  supabaseUrl: GENERATED_ENV.supabaseUrl,
+  supabaseAnonKey: GENERATED_ENV.supabaseAnonKey,
   get isSupabaseConfigured(): boolean {
     return (
       !this.supabaseUrl.includes('placeholder') &&

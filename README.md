@@ -2,6 +2,8 @@
 
 Diario y cronómetro privado de pareja (cerrado mediante lista blanca a **2 correos**) con almacenamiento multimedia privado en **Google Drive**, diseñado para operar a costo cero.
 
+> **¿Quieres clonar y adaptar este proyecto para tu pareja?** Consulta la guía paso a paso en [docs/ADAPTAR_PARA_OTRA_PAREJA.md](docs/ADAPTAR_PARA_OTRA_PAREJA.md).
+
 ## Estructura del monorepo
 
 ```text
@@ -107,14 +109,14 @@ velyeli-asies/
 
 ## Paso 4: Configurar y desplegar la PWA Angular en Vercel (`apps/web`)
 
-1. Edita [apps/web/src/environments/environment.ts](apps/web/src/environments/environment.ts) y [apps/web/src/environments/environment.prod.ts](apps/web/src/environments/environment.prod.ts) con tu `supabaseUrl` y `supabaseAnonKey`.
+1. Para desarrollo local, copia `apps/web/.env.example` a `apps/web/.env` (ignorado en Git) y completa `SUPABASE_URL` y `SUPABASE_ANON_KEY`.
 2. Desarrollo local:
    ```bash
    cd apps/web
    npm install
    npm start
    ```
-3. Compilación de producción:
+3. Compilación de producción (inyecta automáticamente las variables desde `.env` o desde las variables de entorno de Vercel mediante `scripts/write-env.mjs`):
    ```bash
    cd apps/web
    npm run build
@@ -122,6 +124,7 @@ velyeli-asies/
 4. **Despliegue en Vercel**:
    - Importa este repositorio en [Vercel](https://vercel.com/).
    - En **Project Settings → Root Directory**, selecciona `apps/web`.
+   - En **Project Settings → Environment Variables**, agrega `SUPABASE_URL` y `SUPABASE_ANON_KEY`.
    - Vercel detectará [apps/web/vercel.json](apps/web/vercel.json) (`buildCommand: "npm run build"`, `outputDirectory: "dist/web/browser"`, rewrite SPA y cabeceras `no-cache` para el Service Worker y el manifest).
 5. **Instalación en iPhone**: Abre la URL de Vercel en **Safari → Compartir → Agregar a inicio**.
 
@@ -139,19 +142,20 @@ velyeli-asies/
    cd apps/mobile
    npm install
    ```
-3. **Importante — Development Build obligatorio para Widget y Notificación Persistente**:
-   - **Expo Go** no incluye los módulos nativos de `react-native-android-widget` ni `@notifee/react-native`.
-   - Para compilar localmente en Android (generando el proyecto nativo con CNG):
+3. **Compilar el APK (3 opciones):**
+   - **GitHub Actions (recomendado, ~8–12 min, sin instalar Android Studio):** agrega `EXPO_PUBLIC_SUPABASE_URL` y `EXPO_PUBLIC_SUPABASE_ANON_KEY` en *GitHub → Settings → Secrets and variables → Actions* y ejecuta el workflow **Build Android APK** ([.github/workflows/android-apk.yml](.github/workflows/android-apk.yml)).
+   - **Local con Android Studio / USB:**
      ```bash
      cd apps/mobile
      npx expo prebuild --platform android
      npx expo run:android
      ```
-   - O bien usando **EAS Build** en la nube (sin instalar Android Studio):
+   - **EAS Build en la nube:** borra `extra.eas.projectId` en `apps/mobile/app.json` si hiciste fork, corre `npx eas-cli@latest init`, configura las dos variables `EXPO_PUBLIC_*` en EAS y ejecuta:
      ```bash
      cd apps/mobile
      npx eas-cli@latest build --platform android --profile preview
      ```
+   *(Nota: **Expo Go** no incluye los módulos nativos de widget ni notificación persistente.)*
 4. Verificaciones útiles en `apps/mobile`:
    ```bash
    npx tsc --noEmit
@@ -163,7 +167,8 @@ velyeli-asies/
 
 ## Documentación adicional
 
-Consulta la carpeta `docs/` para la documentación técnica completa, limitaciones y roadmap:
+Consulta la carpeta `docs/` para la documentación técnica completa, adaptación, limitaciones y roadmap:
+- [Guía para adaptar el proyecto a otra pareja](docs/ADAPTAR_PARA_OTRA_PAREJA.md)
 - [Documentación completa del proyecto (arquitectura, funcionalidades, limitaciones y mejoras)](docs/DOCUMENTACION_COMPLETA.md)
 - [Especificación de requerimientos y arquitectura](docs/especificaci_n_de_requerimientos_y_arquitectura%20(1).md)
 - [Sistema de temas libres y personalizados](docs/extra_sistema_de_temas_libres_y_personalizados.md)

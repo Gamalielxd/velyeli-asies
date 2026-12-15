@@ -39,6 +39,10 @@ testem.log
 /typings
 __screenshots__/
 
+# Environment (auto-generated from .env or Vercel env vars)
+.env
+/src/environments/environment.generated.ts
+
 # System files
 .DS_Store
 Thumbs.db

@@ -47,6 +47,9 @@ interface YouTubeClipPlayerProps {
   onEmbedError?: (message: string) => void;
 }
 
+const PLAYER_ORIGIN =
+  process.env.EXPO_PUBLIC_WEB_ORIGIN || 'https://www.youtube.com';
+
 function buildPlayerHtml(
   videoId: string,
   startSeconds: number,
@@ -57,6 +60,7 @@ function buildPlayerHtml(
   const safeStart = Math.max(0, Math.floor(startSeconds));
   const safeEnd = endSeconds !== null ? Math.floor(endSeconds) : null;
   const safeMode = JSON.stringify(mode);
+  const safeOrigin = JSON.stringify(PLAYER_ORIGIN);
 
   return `<!DOCTYPE html>
 <html>
@@ -179,7 +183,7 @@ function buildPlayerHtml(
           modestbranding: 1,
           enablejsapi: 1,
           start: MODE === 'dedication' ? START_SEC : 0,
-          origin: 'https://velyeli.vercel.app'
+          origin: ${safeOrigin}
         },
         events: {
           onReady: function() {
@@ -363,7 +367,7 @@ export const YouTubeClipPlayer = forwardRef<
       >
         <NativeWebView
           ref={webViewRef}
-          source={{ html, baseUrl: 'https://velyeli.vercel.app' }}
+          source={{ html, baseUrl: PLAYER_ORIGIN }}
           style={styles.webview}
           javaScriptEnabled
           domStorageEnabled
